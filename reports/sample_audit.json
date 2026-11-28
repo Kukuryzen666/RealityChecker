@@ -1,0 +1,615 @@
+{
+  "summary": {
+    "total_scanned": 7,
+    "active_https_hosts": 7,
+    "tls13_supported": 5,
+    "reality_candidates": 5,
+    "high_prob_reality_nodes": 0,
+    "average_ban_risk_score": 29.4,
+    "risk_distribution": {
+      "LOW": 3,
+      "MODERATE": 2,
+      "HIGH": 2,
+      "CRITICAL": 0
+    }
+  },
+  "results": [
+    {
+      "ip": "1.1.1.1",
+      "tested_sni": "gateway.icloud.com",
+      "port_443": true,
+      "port_80": true,
+      "port_80_redirects": true,
+      "tls_version": "TLSv1.3",
+      "alpn": "h2",
+      "cipher": "TLS_AES_256_GCM_SHA384",
+      "cert": {
+        "cn": "SSL.com SSL Intermediate CA ECC R2",
+        "issuer": "SSL Corp",
+        "sans": [
+          "cert.ssl.com",
+          "cloudflare-dns.com",
+          "crls.ssl.com",
+          "ocsps.ssl.com",
+          "one.one.one.one",
+          "ssl.com",
+          "sslcom-subca-ssl-ecc-384-r2.cer"
+        ],
+        "matches_sni": false
+      },
+      "network": {
+        "asn": 13335,
+        "org": "APNIC and Cloudflare DNS Resolver project",
+        "country": "Australia",
+        "city": "South Brisbane",
+        "ptr": "one.one.one.one",
+        "is_hosting": true
+      },
+      "risk": {
+        "ban_risk_score": 6.5,
+        "ban_risk_level": "LOW",
+        "reality_probability": 50.0,
+        "is_candidate": true,
+        "recommendations": [],
+        "factors": [
+          {
+            "name": "asn_sni_mismatch",
+            "score": 0.0,
+            "max": 30.0,
+            "description": "ASN alignment: SNI 'gateway.icloud.com' is consistent with ASN 13335 (APNIC and Cloudflare DNS Resolver project).",
+            "severity": "OK"
+          },
+          {
+            "name": "port_80_asymmetry",
+            "score": 0.0,
+            "max": 20.0,
+            "description": "Port 80 is open with proper HTTP->HTTPS redirect. Behaves like real web infrastructure.",
+            "severity": "OK"
+          },
+          {
+            "name": "ptr_vps_leak",
+            "score": 0.0,
+            "max": 15.0,
+            "description": "PTR record 'one.one.one.one' looks natural / custom domain.",
+            "severity": "OK"
+          },
+          {
+            "name": "tls_compliance",
+            "score": 0.0,
+            "max": 15.0,
+            "description": "TLS 1.3 negotiated with ALPN 'h2'. Standard modern browser footprint.",
+            "severity": "OK"
+          },
+          {
+            "name": "hosting_reputation",
+            "score": 6.5,
+            "max": 10.0,
+            "description": "Hosting provider ASN 13335 (APNIC and Cloudflare DNS Resolver project) baseline censor scrutiny index: 65%.",
+            "severity": "WARN"
+          },
+          {
+            "name": "fallback_anomaly",
+            "score": 0.0,
+            "max": 10.0,
+            "description": "Handshake latency (44.9ms) is consistent with direct TCP RTT (3.9ms).",
+            "severity": "OK"
+          }
+        ]
+      },
+      "latency": {
+        "tcp_rtt_ms": 3.91,
+        "handshake_rtt_ms": 44.89
+      },
+      "error": null
+    },
+    {
+      "ip": "1.0.0.1",
+      "tested_sni": "gateway.icloud.com",
+      "port_443": true,
+      "port_80": true,
+      "port_80_redirects": true,
+      "tls_version": "TLSv1.3",
+      "alpn": "h2",
+      "cipher": "TLS_AES_256_GCM_SHA384",
+      "cert": {
+        "cn": "SSL.com SSL Intermediate CA ECC R2",
+        "issuer": "SSL Corp",
+        "sans": [
+          "cert.ssl.com",
+          "cloudflare-dns.com",
+          "crls.ssl.com",
+          "ocsps.ssl.com",
+          "one.one.one.one",
+          "ssl.com",
+          "sslcom-subca-ssl-ecc-384-r2.cer"
+        ],
+        "matches_sni": false
+      },
+      "network": {
+        "asn": 13335,
+        "org": "APNIC and Cloudflare DNS Resolver project",
+        "country": "Australia",
+        "city": "South Brisbane",
+        "ptr": "one.one.one.one",
+        "is_hosting": true
+      },
+      "risk": {
+        "ban_risk_score": 6.5,
+        "ban_risk_level": "LOW",
+        "reality_probability": 50.0,
+        "is_candidate": true,
+        "recommendations": [],
+        "factors": [
+          {
+            "name": "asn_sni_mismatch",
+            "score": 0.0,
+            "max": 30.0,
+            "description": "ASN alignment: SNI 'gateway.icloud.com' is consistent with ASN 13335 (APNIC and Cloudflare DNS Resolver project).",
+            "severity": "OK"
+          },
+          {
+            "name": "port_80_asymmetry",
+            "score": 0.0,
+            "max": 20.0,
+            "description": "Port 80 is open with proper HTTP->HTTPS redirect. Behaves like real web infrastructure.",
+            "severity": "OK"
+          },
+          {
+            "name": "ptr_vps_leak",
+            "score": 0.0,
+            "max": 15.0,
+            "description": "PTR record 'one.one.one.one' looks natural / custom domain.",
+            "severity": "OK"
+          },
+          {
+            "name": "tls_compliance",
+            "score": 0.0,
+            "max": 15.0,
+            "description": "TLS 1.3 negotiated with ALPN 'h2'. Standard modern browser footprint.",
+            "severity": "OK"
+          },
+          {
+            "name": "hosting_reputation",
+            "score": 6.5,
+            "max": 10.0,
+            "description": "Hosting provider ASN 13335 (APNIC and Cloudflare DNS Resolver project) baseline censor scrutiny index: 65%.",
+            "severity": "WARN"
+          },
+          {
+            "name": "fallback_anomaly",
+            "score": 0.0,
+            "max": 10.0,
+            "description": "Handshake latency (53.6ms) is consistent with direct TCP RTT (5.3ms).",
+            "severity": "OK"
+          }
+        ]
+      },
+      "latency": {
+        "tcp_rtt_ms": 5.32,
+        "handshake_rtt_ms": 53.62
+      },
+      "error": null
+    },
+    {
+      "ip": "1.1.1.2",
+      "tested_sni": "gateway.icloud.com",
+      "port_443": true,
+      "port_80": true,
+      "port_80_redirects": true,
+      "tls_version": "TLSv1.3",
+      "alpn": "h2",
+      "cipher": "TLS_AES_256_GCM_SHA384",
+      "cert": {
+        "cn": "SSL.com TLS Issuing ECC CA R2",
+        "issuer": "SSL Corporation",
+        "sans": [
+          "cert.ssl.com",
+          "crls.ssl.com",
+          "ocsps.ssl.com",
+          "security.cloudflare-dns.com",
+          "ssl.com",
+          "ssl.com-tls-i-ecc-r2.cer"
+        ],
+        "matches_sni": false
+      },
+      "network": {
+        "asn": 13335,
+        "org": "APNIC and Cloudflare DNS Resolver project",
+        "country": "Australia",
+        "city": "South Brisbane",
+        "ptr": "security.cloudflare-dns.com",
+        "is_hosting": true
+      },
+      "risk": {
+        "ban_risk_score": 6.5,
+        "ban_risk_level": "LOW",
+        "reality_probability": 50.0,
+        "is_candidate": true,
+        "recommendations": [],
+        "factors": [
+          {
+            "name": "asn_sni_mismatch",
+            "score": 0.0,
+            "max": 30.0,
+            "description": "ASN alignment: SNI 'gateway.icloud.com' is consistent with ASN 13335 (APNIC and Cloudflare DNS Resolver project).",
+            "severity": "OK"
+          },
+          {
+            "name": "port_80_asymmetry",
+            "score": 0.0,
+            "max": 20.0,
+            "description": "Port 80 is open with proper HTTP->HTTPS redirect. Behaves like real web infrastructure.",
+            "severity": "OK"
+          },
+          {
+            "name": "ptr_vps_leak",
+            "score": 0.0,
+            "max": 15.0,
+            "description": "PTR record 'security.cloudflare-dns.com' looks natural / custom domain.",
+            "severity": "OK"
+          },
+          {
+            "name": "tls_compliance",
+            "score": 0.0,
+            "max": 15.0,
+            "description": "TLS 1.3 negotiated with ALPN 'h2'. Standard modern browser footprint.",
+            "severity": "OK"
+          },
+          {
+            "name": "hosting_reputation",
+            "score": 6.5,
+            "max": 10.0,
+            "description": "Hosting provider ASN 13335 (APNIC and Cloudflare DNS Resolver project) baseline censor scrutiny index: 65%.",
+            "severity": "WARN"
+          },
+          {
+            "name": "fallback_anomaly",
+            "score": 0.0,
+            "max": 10.0,
+            "description": "Handshake latency (51.2ms) is consistent with direct TCP RTT (4.8ms).",
+            "severity": "OK"
+          }
+        ]
+      },
+      "latency": {
+        "tcp_rtt_ms": 4.8,
+        "handshake_rtt_ms": 51.18
+      },
+      "error": null
+    },
+    {
+      "ip": "104.16.132.229",
+      "tested_sni": "gateway.icloud.com",
+      "port_443": true,
+      "port_80": true,
+      "port_80_redirects": false,
+      "tls_version": null,
+      "alpn": null,
+      "cipher": null,
+      "cert": {
+        "cn": null,
+        "issuer": null,
+        "sans": [],
+        "matches_sni": false
+      },
+      "network": {
+        "asn": 13335,
+        "org": "Cloudflare, Inc.",
+        "country": "Canada",
+        "city": "Toronto",
+        "ptr": null,
+        "is_hosting": true
+      },
+      "risk": {
+        "ban_risk_score": 37.0,
+        "ban_risk_level": "MODERATE",
+        "reality_probability": 0.0,
+        "is_candidate": false,
+        "recommendations": [
+          "Добавьте валидную PTR-запись в панели хостинга для уменьшения подозрительности IP.",
+          "Обязательно включите поддержку TLS 1.3 в Xray / fallback веб-сервере. Без TLS 1.3 Reality уязвим к перехвату."
+        ],
+        "factors": [
+          {
+            "name": "asn_sni_mismatch",
+            "score": 0.0,
+            "max": 30.0,
+            "description": "ASN alignment: SNI 'gateway.icloud.com' is consistent with ASN 13335 (Cloudflare, Inc.).",
+            "severity": "OK"
+          },
+          {
+            "name": "port_80_asymmetry",
+            "score": 8.0,
+            "max": 20.0,
+            "description": "Port 80 is open but does not return a standard 301/302 HTTPS redirect.",
+            "severity": "WARN"
+          },
+          {
+            "name": "ptr_vps_leak",
+            "score": 7.5,
+            "max": 15.0,
+            "description": "No PTR (Reverse DNS) configured for this IP address.",
+            "severity": "WARN"
+          },
+          {
+            "name": "tls_compliance",
+            "score": 15.0,
+            "max": 15.0,
+            "description": "TLS version is 'None'. Reality REQUIRES TLS 1.3! TLS 1.2 transmits certificates unencrypted, exposing traffic to DPI.",
+            "severity": "CRITICAL"
+          },
+          {
+            "name": "hosting_reputation",
+            "score": 6.5,
+            "max": 10.0,
+            "description": "Hosting provider ASN 13335 (Cloudflare, Inc.) baseline censor scrutiny index: 65%.",
+            "severity": "WARN"
+          }
+        ]
+      },
+      "latency": {
+        "tcp_rtt_ms": 26.2,
+        "handshake_rtt_ms": null
+      },
+      "error": "SSL Error: [SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] ssl/tls alert handshake failure (_ssl.c:1082)"
+    },
+    {
+      "ip": "104.16.133.229",
+      "tested_sni": "gateway.icloud.com",
+      "port_443": true,
+      "port_80": true,
+      "port_80_redirects": false,
+      "tls_version": null,
+      "alpn": null,
+      "cipher": null,
+      "cert": {
+        "cn": null,
+        "issuer": null,
+        "sans": [],
+        "matches_sni": false
+      },
+      "network": {
+        "asn": 13335,
+        "org": "Cloudflare, Inc.",
+        "country": "Canada",
+        "city": "Toronto",
+        "ptr": null,
+        "is_hosting": true
+      },
+      "risk": {
+        "ban_risk_score": 37.0,
+        "ban_risk_level": "MODERATE",
+        "reality_probability": 0.0,
+        "is_candidate": false,
+        "recommendations": [
+          "Добавьте валидную PTR-запись в панели хостинга для уменьшения подозрительности IP.",
+          "Обязательно включите поддержку TLS 1.3 в Xray / fallback веб-сервере. Без TLS 1.3 Reality уязвим к перехвату."
+        ],
+        "factors": [
+          {
+            "name": "asn_sni_mismatch",
+            "score": 0.0,
+            "max": 30.0,
+            "description": "ASN alignment: SNI 'gateway.icloud.com' is consistent with ASN 13335 (Cloudflare, Inc.).",
+            "severity": "OK"
+          },
+          {
+            "name": "port_80_asymmetry",
+            "score": 8.0,
+            "max": 20.0,
+            "description": "Port 80 is open but does not return a standard 301/302 HTTPS redirect.",
+            "severity": "WARN"
+          },
+          {
+            "name": "ptr_vps_leak",
+            "score": 7.5,
+            "max": 15.0,
+            "description": "No PTR (Reverse DNS) configured for this IP address.",
+            "severity": "WARN"
+          },
+          {
+            "name": "tls_compliance",
+            "score": 15.0,
+            "max": 15.0,
+            "description": "TLS version is 'None'. Reality REQUIRES TLS 1.3! TLS 1.2 transmits certificates unencrypted, exposing traffic to DPI.",
+            "severity": "CRITICAL"
+          },
+          {
+            "name": "hosting_reputation",
+            "score": 6.5,
+            "max": 10.0,
+            "description": "Hosting provider ASN 13335 (Cloudflare, Inc.) baseline censor scrutiny index: 65%.",
+            "severity": "WARN"
+          }
+        ]
+      },
+      "latency": {
+        "tcp_rtt_ms": 25.86,
+        "handshake_rtt_ms": null
+      },
+      "error": "SSL Error: [SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] ssl/tls alert handshake failure (_ssl.c:1082)"
+    },
+    {
+      "ip": "8.8.4.4",
+      "tested_sni": "gateway.icloud.com",
+      "port_443": true,
+      "port_80": false,
+      "port_80_redirects": false,
+      "tls_version": "TLSv1.3",
+      "alpn": "h2",
+      "cipher": "TLS_AES_256_GCM_SHA384",
+      "cert": {
+        "cn": "WR2",
+        "issuer": "Google Trust Services",
+        "sans": [
+          "8888.google",
+          "c.pki.goog",
+          "dns.google",
+          "dns.google.com",
+          "dns64.dns.google",
+          "i.pki.goog",
+          "wr2.crt"
+        ],
+        "matches_sni": false
+      },
+      "network": {
+        "asn": 15169,
+        "org": "Google Public DNS",
+        "country": "United States",
+        "city": "Ashburn",
+        "ptr": "dns.google",
+        "is_hosting": true
+      },
+      "risk": {
+        "ban_risk_score": 56.0,
+        "ban_risk_level": "HIGH",
+        "reality_probability": 60.0,
+        "is_candidate": true,
+        "recommendations": [
+          "Замените SNI 'gateway.icloud.com' на домен, который легитимно хостится в ASN 15169 (Google Public DNS), например локальное зеркало дистрибутива или CDN, разрешающий трафик.",
+          "Откройте порт 80 (HTTP) и настройте автоматический 301 Redirect на HTTPS, чтобы имитировать обычный веб-сервер и обмануть автоматические сканеры ТСПУ."
+        ],
+        "factors": [
+          {
+            "name": "asn_sni_mismatch",
+            "score": 30.0,
+            "max": 30.0,
+            "description": "ASN Mismatch: SNI 'gateway.icloud.com' belongs to icloud.com (ASNs: {16625, 13335, 6185, 714, 20940}), but server IP is on hosting ASN 15169 (Google Public DNS). Censors flag this immediately.",
+            "severity": "CRITICAL"
+          },
+          {
+            "name": "port_80_asymmetry",
+            "score": 20.0,
+            "max": 20.0,
+            "description": "Port 80 is CLOSED while Port 443 is OPEN. Legitimate sites almost always serve HTTP redirects on port 80. DPI scanners treat this asymmetry as a strong proxy signal.",
+            "severity": "CRITICAL"
+          },
+          {
+            "name": "ptr_vps_leak",
+            "score": 0.0,
+            "max": 15.0,
+            "description": "PTR record 'dns.google' looks natural / custom domain.",
+            "severity": "OK"
+          },
+          {
+            "name": "tls_compliance",
+            "score": 0.0,
+            "max": 15.0,
+            "description": "TLS 1.3 negotiated with ALPN 'h2'. Standard modern browser footprint.",
+            "severity": "OK"
+          },
+          {
+            "name": "hosting_reputation",
+            "score": 6.0,
+            "max": 10.0,
+            "description": "Hosting provider ASN 15169 (Google Public DNS) baseline censor scrutiny index: 60%.",
+            "severity": "WARN"
+          },
+          {
+            "name": "fallback_anomaly",
+            "score": 0.0,
+            "max": 10.0,
+            "description": "Handshake latency (41.9ms) is consistent with direct TCP RTT (23.9ms).",
+            "severity": "OK"
+          }
+        ]
+      },
+      "latency": {
+        "tcp_rtt_ms": 23.95,
+        "handshake_rtt_ms": 41.88
+      },
+      "error": null
+    },
+    {
+      "ip": "8.8.8.8",
+      "tested_sni": "gateway.icloud.com",
+      "port_443": true,
+      "port_80": false,
+      "port_80_redirects": false,
+      "tls_version": "TLSv1.3",
+      "alpn": "h2",
+      "cipher": "TLS_AES_256_GCM_SHA384",
+      "cert": {
+        "cn": "WR2",
+        "issuer": "Google Trust Services",
+        "sans": [
+          "8888.google",
+          "c.pki.goog",
+          "dns.google",
+          "dns.google.com",
+          "dns64.dns.google",
+          "i.pki.goog",
+          "wr2.crt"
+        ],
+        "matches_sni": false
+      },
+      "network": {
+        "asn": 15169,
+        "org": "Google Public DNS",
+        "country": "United States",
+        "city": "Ashburn",
+        "ptr": "dns.google",
+        "is_hosting": true
+      },
+      "risk": {
+        "ban_risk_score": 56.0,
+        "ban_risk_level": "HIGH",
+        "reality_probability": 60.0,
+        "is_candidate": true,
+        "recommendations": [
+          "Замените SNI 'gateway.icloud.com' на домен, который легитимно хостится в ASN 15169 (Google Public DNS), например локальное зеркало дистрибутива или CDN, разрешающий трафик.",
+          "Откройте порт 80 (HTTP) и настройте автоматический 301 Redirect на HTTPS, чтобы имитировать обычный веб-сервер и обмануть автоматические сканеры ТСПУ."
+        ],
+        "factors": [
+          {
+            "name": "asn_sni_mismatch",
+            "score": 30.0,
+            "max": 30.0,
+            "description": "ASN Mismatch: SNI 'gateway.icloud.com' belongs to icloud.com (ASNs: {16625, 13335, 6185, 714, 20940}), but server IP is on hosting ASN 15169 (Google Public DNS). Censors flag this immediately.",
+            "severity": "CRITICAL"
+          },
+          {
+            "name": "port_80_asymmetry",
+            "score": 20.0,
+            "max": 20.0,
+            "description": "Port 80 is CLOSED while Port 443 is OPEN. Legitimate sites almost always serve HTTP redirects on port 80. DPI scanners treat this asymmetry as a strong proxy signal.",
+            "severity": "CRITICAL"
+          },
+          {
+            "name": "ptr_vps_leak",
+            "score": 0.0,
+            "max": 15.0,
+            "description": "PTR record 'dns.google' looks natural / custom domain.",
+            "severity": "OK"
+          },
+          {
+            "name": "tls_compliance",
+            "score": 0.0,
+            "max": 15.0,
+            "description": "TLS 1.3 negotiated with ALPN 'h2'. Standard modern browser footprint.",
+            "severity": "OK"
+          },
+          {
+            "name": "hosting_reputation",
+            "score": 6.0,
+            "max": 10.0,
+            "description": "Hosting provider ASN 15169 (Google Public DNS) baseline censor scrutiny index: 60%.",
+            "severity": "WARN"
+          },
+          {
+            "name": "fallback_anomaly",
+            "score": 0.0,
+            "max": 10.0,
+            "description": "Handshake latency (48.8ms) is consistent with direct TCP RTT (20.0ms).",
+            "severity": "OK"
+          }
+        ]
+      },
+      "latency": {
+        "tcp_rtt_ms": 20.0,
+        "handshake_rtt_ms": 48.76
+      },
+      "error": null
+    }
+  ]
+}

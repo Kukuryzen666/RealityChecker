@@ -1,18 +1,28 @@
 # Database & Scanned Output Files
 *.db
 *.db-journal
+*.db-wal
+*.db-shm
 *.sqlite
 *.sqlite3
 *.log
+*.zip
 reality_results.txt
 active_vpns.txt
 active_reality.txt
 all_reality.txt
+reports/scan_*.html
+reports/test.*
+
+# Local archive / drafts
+v1/
+TELEGRAM_GUIDE.md
 
 # Python
 __pycache__/
 *.py[cod]
 *$py.class
+.pytest_cache/
 *.env
 venv/
 .venv/

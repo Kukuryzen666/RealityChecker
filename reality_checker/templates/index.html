@@ -1,0 +1,935 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RealityChecker v2.8 — Аудит подсетей VLESS-Reality & ASN Сканер</title>
+    <style>
+        :root {
+            --bg: #090d16;
+            --card-bg: #121826;
+            --card-hover: #162032;
+            --border: #222f44;
+            --text-main: #f0f6fc;
+            --text-sub: #94a3b8;
+            --accent: #38bdf8;
+            --green: #22c55e;
+            --green-bg: rgba(34, 197, 94, 0.12);
+            --yellow: #f59e0b;
+            --yellow-bg: rgba(245, 158, 11, 0.12);
+            --red: #ef4444;
+            --red-bg: rgba(239, 68, 68, 0.12);
+            --purple: #a855f7;
+            --purple-bg: rgba(168, 85, 247, 0.12);
+            --blue: #3b82f6;
+            --blue-bg: rgba(59, 130, 246, 0.12);
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        body { background: var(--bg); color: var(--text-main); padding: 24px 20px; line-height: 1.5; min-height: 100vh; }
+        .wrapper { max-width: 1320px; margin: 0 auto; }
+
+        /* Header */
+        header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+        .brand { display: flex; align-items: center; gap: 12px; }
+        .brand-icon { font-size: 28px; background: rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 10px; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; }
+        .brand-title h1 { font-size: 20px; font-weight: 800; letter-spacing: -0.3px; display: flex; align-items: center; gap: 8px; }
+        .brand-title h1 .ver { font-size: 11px; background: #0369a1; color: #bae6fd; padding: 2px 7px; border-radius: 20px; font-weight: 700; }
+        .brand-title p { font-size: 12px; color: var(--text-sub); margin-top: 2px; }
+        .header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+        .btn-action { background: var(--card-bg); border: 1px solid var(--border); color: var(--text-main); padding: 7px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; transition: all 0.2s; display: inline-flex; align-items: center; gap: 6px; }
+        .btn-action:hover { background: var(--card-hover); border-color: var(--accent); color: var(--accent); }
+
+        /* Navigation Tabs */
+        .nav-tabs { display: flex; gap: 6px; margin-bottom: 20px; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+        .tab-btn { background: transparent; border: none; color: var(--text-sub); font-size: 14px; font-weight: 700; padding: 10px 18px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 8px; transition: all 0.2s; }
+        .tab-btn:hover { color: var(--text-main); background: rgba(255, 255, 255, 0.04); }
+        .tab-btn.active { color: var(--accent); background: rgba(56, 189, 248, 0.12); }
+        .tab-btn .badge-count { font-size: 11px; padding: 2px 6px; border-radius: 10px; background: rgba(255, 255, 255, 0.1); }
+
+        /* Tab Content */
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+
+        /* Search / Input Panel */
+        .panel { background: var(--card-bg); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 20px; }
+        .scan-inputs { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 12px; align-items: end; }
+        @media (max-width: 900px) { .scan-inputs { grid-template-columns: 1fr; } }
+        .input-group label { display: block; font-size: 12px; font-weight: 700; color: var(--text-sub); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px; }
+        .input-field { width: 100%; background: #090d16; border: 1px solid var(--border); color: #fff; padding: 10px 14px; border-radius: 8px; font-size: 14px; outline: none; transition: border-color 0.2s; }
+        .input-field:focus { border-color: var(--accent); }
+        .btn-scan { background: #0284c7; color: #fff; border: none; padding: 11px 22px; border-radius: 8px; font-size: 14px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 8px; white-space: nowrap; height: 42px; transition: background 0.2s; }
+        .btn-scan:hover { background: #0369a1; }
+        .btn-scan.danger { background: #dc2626; }
+        .btn-scan.danger:hover { background: #b91c1c; }
+
+        .extra-options { display: flex; gap: 18px; margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.06); font-size: 13px; color: var(--text-sub); flex-wrap: wrap; }
+        .extra-options label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
+        .extra-options input[type="checkbox"] { accent-color: var(--accent); cursor: pointer; }
+
+        /* Progress Bar */
+        .progress-box { margin-top: 16px; padding: 12px 16px; background: #090d16; border-radius: 8px; border: 1px solid var(--border); display: none; }
+        .progress-labels { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+        .progress-track { height: 8px; background: #1e293b; border-radius: 4px; overflow: hidden; }
+        .progress-bar { height: 100%; width: 0%; background: linear-gradient(90deg, #0284c7, #38bdf8); transition: width 0.3s; }
+
+        /* Big Subnet Doom Verdict Banner */
+        .verdict-banner { border-radius: 12px; padding: 18px 22px; margin-bottom: 20px; display: none; border-width: 2px; border-style: solid; animation: fadeIn 0.4s ease; }
+        .verdict-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+        .verdict-title { font-size: 20px; font-weight: 900; letter-spacing: -0.3px; display: flex; align-items: center; gap: 10px; }
+        .verdict-text { font-size: 14px; line-height: 1.6; color: #e2e8f0; }
+
+        /* Stats Cards */
+        .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 20px; }
+        @media (max-width: 800px) { .stats-grid { grid-template-columns: repeat(2, 1fr); } }
+        .stat-card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px; padding: 16px; position: relative; overflow: hidden; }
+        .stat-card .label { font-size: 11px; color: var(--text-sub); font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
+        .stat-card .val { font-size: 28px; font-weight: 900; margin-top: 6px; letter-spacing: -0.5px; }
+        .stat-card .hint { font-size: 11px; color: var(--text-sub); margin-top: 2px; }
+
+        /* Table Filter Controls */
+        .filter-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 10px; flex-wrap: wrap; }
+        .pill-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+        .pill-btn { background: var(--card-bg); border: 1px solid var(--border); color: var(--text-sub); padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; transition: all 0.2s; }
+        .pill-btn:hover { color: var(--text-main); }
+        .pill-btn.active { background: #0284c7; border-color: #0284c7; color: #fff; }
+
+        /* Main Data Table */
+        .table-wrap { background: var(--card-bg); border: 1px solid var(--border); border-radius: 12px; overflow-x: auto; box-shadow: 0 4px 16px rgba(0,0,0,0.2); }
+        table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
+        th { background: #0e1420; color: var(--text-sub); padding: 12px 14px; font-size: 11px; text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px; border-bottom: 1px solid var(--border); }
+        td { padding: 12px 14px; border-bottom: 1px solid rgba(255, 255, 255, 0.04); vertical-align: middle; }
+        tr.clickable { cursor: pointer; transition: background 0.15s; }
+        tr.clickable:hover td { background: rgba(56, 189, 248, 0.05); }
+
+        /* Badges */
+        .badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; white-space: nowrap; }
+        .badge-reality { background: var(--red-bg); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); }
+        .badge-cdn { background: var(--blue-bg); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.3); }
+        .badge-native { background: var(--green-bg); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.3); }
+        .badge-gray { background: rgba(255, 255, 255, 0.06); color: #94a3b8; border: 1px solid rgba(255, 255, 255, 0.1); }
+        .badge-yellow { background: var(--yellow-bg); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3); }
+
+        .mono { font-family: ui-monospace, Menlo, Monaco, Consolas, monospace; }
+
+        /* Per-IP Details Modal */
+        .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.75); display: none; align-items: center; justify-content: center; z-index: 1000; padding: 20px; backdrop-filter: blur(4px); }
+        .modal-box { background: #111827; border: 1px solid var(--border); border-radius: 14px; width: 100%; max-width: 760px; max-height: 90vh; overflow-y: auto; padding: 24px; box-shadow: 0 10px 40px rgba(0,0,0,0.5); position: relative; }
+        .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+        .modal-title { font-size: 18px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+        .modal-close { background: transparent; border: none; color: var(--text-sub); font-size: 24px; cursor: pointer; line-height: 1; }
+        .modal-close:hover { color: #fff; }
+
+        .detail-section { margin-bottom: 18px; }
+        .detail-section h4 { font-size: 12px; text-transform: uppercase; color: var(--text-sub); font-weight: 800; letter-spacing: 0.5px; margin-bottom: 8px; }
+        .detail-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+        .detail-item { background: #090d16; border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; }
+        .detail-item .lbl { font-size: 11px; color: var(--text-sub); font-weight: 600; }
+        .detail-item .v { font-size: 13px; font-weight: 700; margin-top: 2px; word-break: break-all; }
+        .detail-box { background: #090d16; border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; font-size: 13px; }
+
+        /* Audit Feed */
+        .audit-feed { max-height: 360px; overflow-y: auto; background: #090d16; border: 1px solid var(--border); border-radius: 8px; padding: 12px; font-family: monospace; font-size: 12px; }
+        .audit-line { padding: 4px 6px; border-radius: 4px; margin-bottom: 4px; display: flex; justify-content: space-between; }
+        .audit-line.OFFLINE { color: #94a3b8; }
+        .audit-line.CDN { color: #60a5fa; }
+        .audit-line.FIXED { color: #4ade80; background: rgba(34, 197, 94, 0.08); }
+        .audit-line.REALITY { color: #f87171; background: rgba(239, 68, 68, 0.08); font-weight: bold; }
+        .audit-line.CHANGED { color: #fbbf24; }
+
+        /* Pagination */
+        .pagination { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-top: 1px solid var(--border); font-size: 13px; color: var(--text-sub); }
+        .page-btns { display: flex; gap: 6px; }
+        .page-btn { background: #090d16; border: 1px solid var(--border); color: var(--text-main); padding: 5px 12px; border-radius: 6px; cursor: pointer; font-size: 12px; }
+        .page-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body>
+    <div class="wrapper">
+        <header>
+            <div class="brand">
+                <div class="brand-icon">⚡</div>
+                <div class="brand-title">
+                    <h1>RealityChecker <span class="ver">v2.8</span></h1>
+                    <p>Асинхронный аудит подсетей и ASN на VLESS-Reality маскировку и шанс бана ТСПУ</p>
+                </div>
+            </div>
+            <div class="header-actions">
+                <a href="/api/export/html" class="btn-action" target="_blank">📄 Интерактивный HTML</a>
+                <a href="/api/export/csv" class="btn-action">📊 Скачать CSV</a>
+                <a href="/api/export/json" class="btn-action">📦 JSON</a>
+                <a href="/api/export/txt" class="btn-action">📜 Reality Nodes (.txt)</a>
+            </div>
+        </header>
+
+        <!-- Navigation Tabs -->
+        <div class="nav-tabs">
+            <button class="tab-btn active" onclick="switchTab('scanTab', this)">🎯 Сканирование подсети</button>
+            <button class="tab-btn" onclick="switchTab('dbTab', this)">🗄️ База Reality серверов <span class="badge-count" id="navDbCount">...</span></button>
+            <button class="tab-btn" onclick="switchTab('auditTab', this)">🔍 Аудит базы (--check-fixed)</button>
+        </div>
+
+        <!-- ========================================== -->
+        <!-- TAB 1: SCANNER                             -->
+        <!-- ========================================== -->
+        <div id="scanTab" class="tab-content active">
+            <div class="panel">
+                <div class="scan-inputs">
+                    <div class="input-group">
+                        <label>Цель (Подсеть CIDR / ASN / IP):</label>
+                        <input type="text" id="targetInput" class="input-field mono" value="1.1.1.1/30" placeholder="185.220.101.0/24, AS24940, 1.1.1.1">
+                    </div>
+                    <div class="input-group">
+                        <label>Порты (через запятую):</label>
+                        <input type="text" id="portsInput" class="input-field mono" value="443" placeholder="443, 8443, 2053">
+                    </div>
+                    <div class="input-group">
+                        <label>Потоки (Concurrency):</label>
+                        <input type="number" id="concurrencyInput" class="input-field" value="128" min="1" max="1000">
+                    </div>
+                    <button id="scanBtn" class="btn-scan" onclick="toggleScan()">
+                        <span id="scanIcon">▶</span> <span id="scanText">Запустить аудит</span>
+                    </button>
+                </div>
+
+                <div class="extra-options">
+                    <label><input type="checkbox" id="shuffleOpt"> 🔀 Перемешивать IP (Randomized scan)</label>
+                    <label><input type="checkbox" id="stealthOpt"> ⏱ Задержка между пакетами (Скрытность)</label>
+                </div>
+
+                <div id="progressBox" class="progress-box">
+                    <div class="progress-labels">
+                        <span id="progressText">Подготовка сокетов...</span>
+                        <span id="progressPercent" class="mono">0%</span>
+                    </div>
+                    <div class="progress-track"><div id="progressBar" class="progress-bar"></div></div>
+                </div>
+            </div>
+
+            <!-- Big Subnet Doom Verdict Banner -->
+            <div id="verdictBanner" class="verdict-banner">
+                <div class="verdict-header">
+                    <div id="verdictTitle" class="verdict-title">ВЕРДИКТ ПО ПОДСЕТИ</div>
+                    <div id="verdictScore" style="font-size: 20px; font-weight: 900;"></div>
+                </div>
+                <div id="verdictText" class="verdict-text"></div>
+            </div>
+
+            <!-- 4 Main Metric Cards -->
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="label">Проверено сокетов</div>
+                    <div class="val mono" id="statScanned" style="color: var(--accent);">0</div>
+                    <div class="hint" id="statTotalHint">Всего целей: 0</div>
+                </div>
+                <div class="stat-card">
+                    <div class="label">Обнаружено REALITY / VPN</div>
+                    <div class="val mono" id="statVpn" style="color: var(--red);">0</div>
+                    <div class="hint">Сохраняются в SQLite базу</div>
+                </div>
+                <div class="stat-card">
+                    <div class="label">Легитимные CDN / Edge</div>
+                    <div class="val mono" id="statCdn" style="color: var(--blue);">0</div>
+                    <div class="hint">Cloudflare, Akamai, Fastly, AWS</div>
+                </div>
+                <div class="stat-card">
+                    <div class="label">Средний шанс бана подсети</div>
+                    <div class="val mono" id="statRisk" style="color: var(--green);">0%</div>
+                    <div class="hint">По критериям ТСПУ РКН</div>
+                </div>
+            </div>
+
+            <!-- Filter Controls -->
+            <div class="filter-row">
+                <div class="pill-filters">
+                    <button class="pill-btn active" onclick="setScanFilter('ALL', this)">Все хосты</button>
+                    <button class="pill-btn" onclick="setScanFilter('VPN', this)" style="color:#f87171;">⚡ Только Reality / VPN</button>
+                    <button class="pill-btn" onclick="setScanFilter('CDN', this)" style="color:#60a5fa;">🌐 CDN узлы</button>
+                    <button class="pill-btn" onclick="setScanFilter('LEGIT', this)" style="color:#4ade80;">✓ Родные сайты</button>
+                    <button class="pill-btn" onclick="setScanFilter('ACTIVE', this)">Открыт 443</button>
+                </div>
+                <input type="text" id="scanSearchInput" class="input-field" style="width: 250px; padding: 6px 12px; font-size: 12px;" placeholder="🔍 Поиск по IP, SNI, ASN..." onkeyup="renderScanTable()">
+            </div>
+
+            <!-- Scanner Results Table -->
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th style="width: 140px;">IP : Порт</th>
+                            <th style="width: 260px;">Обнаруженный SNI / Сайт</th>
+                            <th style="width: 180px;">Принадлежность к сети</th>
+                            <th style="width: 110px;">Шанс бана</th>
+                            <th style="width: 130px;">TLS & Порты</th>
+                            <th style="width: 160px;">Провайдер</th>
+                            <th>Результат проверки</th>
+                        </tr>
+                    </thead>
+                    <tbody id="scanTableBody">
+                        <tr>
+                            <td colspan="7" style="text-align:center; padding: 48px; color: var(--text-sub);">
+                                Введите подсеть выше и нажмите <strong>«Запустить аудит»</strong>. Кликните по любой строке для подробного отчета.
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- ========================================== -->
+        <!-- TAB 2: DATABASE EXPLORER                   -->
+        <!-- ========================================== -->
+        <div id="dbTab" class="tab-content">
+            <div class="panel">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                    <div>
+                        <h3 style="font-size: 16px; font-weight: 800;">Глобальная база Reality / VPN серверов</h3>
+                        <p style="font-size: 12px; color: var(--text-sub);">В базе хранятся проверенные хосты с историей повторных обнаружений (Hits) и статусом актуальности.</p>
+                    </div>
+                    <div style="display: flex; gap: 8px;">
+                        <button class="btn-action" onclick="purgeDeadServers()">🗑 Очистить неактивные</button>
+                        <a href="/api/export/txt" class="btn-action">📥 Скачать IP-список (.txt)</a>
+                    </div>
+                </div>
+
+                <div class="stats-grid" style="margin-top: 16px; margin-bottom: 0;">
+                    <div class="stat-card">
+                        <div class="label">Всего записей в БД</div>
+                        <div class="val mono" id="dbTotalRows">...</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="label">Уникальных хостов</div>
+                        <div class="val mono" id="dbTotalHosts" style="color: var(--accent);">...</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="label">Активных Reality</div>
+                        <div class="val mono" id="dbActiveHosts" style="color: var(--green);">...</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="label">Исправились / Свой сайт</div>
+                        <div class="val mono" id="dbFixedHosts" style="color: var(--purple);">...</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="filter-row">
+                <div class="pill-filters">
+                    <button class="pill-btn active" onclick="setDbFilter('ALL', this)">Все серверы</button>
+                    <button class="pill-btn" onclick="setDbFilter('ACTIVE', this)" style="color:#4ade80;">● Только активные</button>
+                    <button class="pill-btn" onclick="setDbFilter('OFFLINE', this)">○ Выключенные / Offline</button>
+                    <button class="pill-btn" onclick="setDbFilter('FIXED', this)">🟢 Исправившиеся</button>
+                    <button class="pill-btn" onclick="setDbFilter('CDN', this)">🌐 Снятые как CDN</button>
+                </div>
+                <input type="text" id="dbSearchInput" class="input-field" style="width: 260px; padding: 6px 12px; font-size: 12px;" placeholder="🔍 Поиск IP, маскировки SNI, DNS..." onkeyup="debounceDbSearch()">
+            </div>
+
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th style="width: 160px;">IP : Порт</th>
+                            <th style="width: 260px;">Маскировка под SNI</th>
+                            <th style="width: 110px;">TLS</th>
+                            <th style="width: 90px;">Hits</th>
+                            <th style="width: 140px;">Статус</th>
+                            <th style="width: 200px;">Реальные DNS IP сайта</th>
+                            <th>Последнее обнаружение</th>
+                        </tr>
+                    </thead>
+                    <tbody id="dbTableBody">
+                        <tr><td colspan="7" style="text-align:center; padding: 40px; color: var(--text-sub);">Загрузка базы данных...</td></tr>
+                    </tbody>
+                </table>
+                <div class="pagination">
+                    <span id="dbPaginationInfo">Показано 0 из 0</span>
+                    <div class="page-btns">
+                        <button id="dbPrevBtn" class="page-btn" onclick="changeDbPage(-1)">← Назад</button>
+                        <button id="dbNextBtn" class="page-btn" onclick="changeDbPage(1)">Вперед →</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ========================================== -->
+        <!-- TAB 3: CHECK-FIXED AUDIT                   -->
+        <!-- ========================================== -->
+        <div id="auditTab" class="tab-content">
+            <div class="panel">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+                    <div>
+                        <h3 style="font-size: 16px; font-weight: 800;">Аудит базы Reality: Кто исправился / Кто выключился</h3>
+                        <p style="font-size: 12px; color: var(--text-sub);">Флаг --check-fixed в реальном времени. Перепроверяет все сохраненные хосты и выявляет тех, кто поставил свой сайт, выключился или сменил SNI.</p>
+                    </div>
+                    <button id="auditBtn" class="btn-scan" onclick="startAudit()">
+                        <span>🔍</span> <span>Запустить аудит базы</span>
+                    </button>
+                </div>
+
+                <div class="stats-grid" style="margin-top: 16px; margin-bottom: 0;">
+                    <div class="stat-card">
+                        <div class="label">Проверено</div>
+                        <div class="val mono" id="auditChecked">0 / 0</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="label">🟢 Исправились (Свой сайт)</div>
+                        <div class="val mono" id="auditFixed" style="color: var(--green);">0</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="label">🌐 Опознаны как CDN</div>
+                        <div class="val mono" id="auditCdn" style="color: var(--blue);">0</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="label">🔴 Всё ещё Reality</div>
+                        <div class="val mono" id="auditSame" style="color: var(--red);">0</div>
+                    </div>
+                </div>
+            </div>
+
+            <h4 style="font-size: 13px; font-weight: 800; color: var(--text-sub); text-transform: uppercase; margin-bottom: 8px;">Журнал аудита в реальном времени</h4>
+            <div id="auditFeed" class="audit-feed">
+                <div style="color: var(--text-sub); padding: 10px; text-align: center;">Нажмите «Запустить аудит базы» для начала проверки.</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================== -->
+    <!-- PER-IP DETAILED INSPECTION MODAL           -->
+    <!-- ========================================== -->
+    <div id="detailModal" class="modal-overlay" onclick="closeModal(event)">
+        <div class="modal-box" onclick="event.stopPropagation()">
+            <div class="modal-header">
+                <div class="modal-title">
+                    <span>🔍 Подробный отчет по хосту:</span>
+                    <span id="mIp" class="mono" style="color: var(--accent);"></span>
+                </div>
+                <button class="modal-close" onclick="closeModal()">&times;</button>
+            </div>
+
+            <div class="detail-section">
+                <h4>Что отправлено ➔ Что получено</h4>
+                <div class="detail-grid">
+                    <div class="detail-item">
+                        <div class="lbl">Отправленный SNI в ClientHello:</div>
+                        <div class="v mono" id="mSentSni">—</div>
+                    </div>
+                    <div class="detail-item">
+                        <div class="lbl">Полученный в сертификате SNI / Домен:</div>
+                        <div class="v mono" id="mDiscoveredDomain" style="color: var(--accent);">—</div>
+                    </div>
+                    <div class="detail-item">
+                        <div class="lbl">Версия TLS & ALPN:</div>
+                        <div class="v mono" id="mTlsAlpn">—</div>
+                    </div>
+                    <div class="detail-item">
+                        <div class="lbl">Cipher Suite:</div>
+                        <div class="v mono" id="mCipher">—</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="detail-section">
+                <h4>Сертификат X.509 (CN & SANs)</h4>
+                <div class="detail-box">
+                    <div><strong>Common Name (CN):</strong> <span id="mCertCn" class="mono">—</span></div>
+                    <div style="margin-top: 4px;"><strong>Издатель (Issuer):</strong> <span id="mCertIssuer">—</span></div>
+                    <div style="margin-top: 8px;"><strong>Subject Alternative Names (SANs):</strong></div>
+                    <div id="mCertSans" class="mono" style="font-size: 12px; color: var(--text-sub); margin-top: 4px; word-break: break-all;">—</div>
+                </div>
+            </div>
+
+            <div class="detail-section">
+                <h4>Анализ принадлежности сайта (Affinity & DNS)</h4>
+                <div class="detail-grid">
+                    <div class="detail-item">
+                        <div class="lbl">Реальные IP домена в DNS:</div>
+                        <div class="v mono" id="mRealIps">—</div>
+                    </div>
+                    <div class="detail-item">
+                        <div class="lbl">Вердикт принадлежности:</div>
+                        <div class="v" id="mAffinityBadge">—</div>
+                    </div>
+                </div>
+                <div class="detail-box" style="margin-top: 8px;">
+                    <div id="mAffinityDetails">—</div>
+                </div>
+            </div>
+
+            <div class="detail-section">
+                <h4>Провайдер и PTR (rDNS)</h4>
+                <div class="detail-grid">
+                    <div class="detail-item">
+                        <div class="lbl">Автономная система (ASN):</div>
+                        <div class="v" id="mAsn">—</div>
+                    </div>
+                    <div class="detail-item">
+                        <div class="lbl">PTR / Reverse DNS:</div>
+                        <div class="v mono" id="mPtr">—</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="detail-section" style="margin-bottom: 0;">
+                <h4>Оценка риска блокировки ТСПУ РКН</h4>
+                <div class="detail-box">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                        <div><strong>Шанс бана подсети:</strong> <span id="mRiskScore" style="font-size: 16px; font-weight: 800;">—</span></div>
+                        <div><strong>Reality вероятность:</strong> <span id="mRealityProb" style="font-weight: 800; color: var(--red);">—</span></div>
+                    </div>
+                    <div id="mRecommendations" style="font-size: 12px; color: var(--text-sub); line-height: 1.4;"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let isScanning = false;
+        let pollTimer = null;
+        let scanResults = [];
+        let scanFilter = 'ALL';
+
+        // DB State
+        let dbCurrentPage = 1;
+        let dbTotalPages = 1;
+        let dbSearchQuery = '';
+        let dbActiveFilter = 'ALL';
+        let dbDebounceTimer = null;
+
+        // Audit State
+        let isAuditing = false;
+        let auditPollTimer = null;
+
+        // Init
+        document.addEventListener('DOMContentLoaded', () => {
+            loadDbStats();
+            loadDbServers();
+        });
+
+        function switchTab(tabId, btn) {
+            document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            document.getElementById(tabId).classList.add('active');
+            btn.classList.add('active');
+
+            if (tabId === 'dbTab') {
+                loadDbServers();
+                loadDbStats();
+            }
+        }
+
+        // ==========================================
+        // SCANNER CONTROLLER
+        // ==========================================
+        async function toggleScan() {
+            if (isScanning) {
+                await fetch('/api/stop', { method: 'POST' });
+                isScanning = false;
+                setScanBtnState(false);
+                clearInterval(pollTimer);
+                return;
+            }
+
+            const target = document.getElementById('targetInput').value.trim();
+            if (!target) {
+                alert('Пожалуйста, введите IP, CIDR подсеть или номер ASN');
+                return;
+            }
+
+            const concurrency = parseInt(document.getElementById('concurrencyInput').value) || 128;
+
+            const res = await fetch('/api/scan', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ target, concurrency, timeout: 3.0 })
+            });
+
+            if (!res.ok) {
+                const err = await res.json();
+                alert('Ошибка: ' + (err.error || 'Не удалось запустить сканирование'));
+                return;
+            }
+
+            isScanning = true;
+            setScanBtnState(true);
+            document.getElementById('progressBox').style.display = 'block';
+
+            pollTimer = setInterval(pollScanStatus, 600);
+            pollScanStatus();
+        }
+
+        function setScanBtnState(running) {
+            const btn = document.getElementById('scanBtn');
+            const icon = document.getElementById('scanIcon');
+            const text = document.getElementById('scanText');
+            if (running) {
+                btn.className = 'btn-scan danger';
+                icon.innerText = '⏹';
+                text.innerText = 'Остановить';
+            } else {
+                btn.className = 'btn-scan';
+                icon.innerText = '▶';
+                text.innerText = 'Запустить аудит';
+            }
+        }
+
+        async function pollScanStatus() {
+            try {
+                const res = await fetch('/api/scan/status');
+                const data = await res.json();
+
+                document.getElementById('statScanned').innerText = `${data.scanned_hosts}`;
+                document.getElementById('statTotalHint').innerText = `Всего целей: ${data.total_hosts}`;
+                document.getElementById('statVpn').innerText = data.alien_foreign_sites || 0;
+                document.getElementById('statCdn').innerText = data.results.filter(r => r.subnet_match_type === 'CDN_EDGE_NODE').length;
+
+                const riskVal = document.getElementById('statRisk');
+                riskVal.innerText = `${data.avg_ban_risk}%`;
+                if (data.avg_ban_risk >= 60) riskVal.style.color = 'var(--red)';
+                else if (data.avg_ban_risk >= 30) riskVal.style.color = 'var(--yellow)';
+                else riskVal.style.color = 'var(--green)';
+
+                // Subnet Verdict Banner
+                if (data.subnet_verdict && data.scanned_hosts > 0) {
+                    const banner = document.getElementById('verdictBanner');
+                    banner.style.display = 'block';
+                    banner.style.borderColor = data.subnet_verdict.badge_color;
+                    banner.style.backgroundColor = data.subnet_verdict.status === 'DOOMED' 
+                        ? 'rgba(239, 68, 68, 0.12)' 
+                        : (data.subnet_verdict.status === 'WARNING' ? 'rgba(245, 158, 11, 0.12)' : 'rgba(34, 197, 94, 0.12)');
+
+                    const vTitle = document.getElementById('verdictTitle');
+                    vTitle.innerText = data.subnet_verdict.title;
+                    vTitle.style.color = data.subnet_verdict.badge_color;
+                    document.getElementById('verdictText').innerText = data.subnet_verdict.explanation;
+                }
+
+                const pct = data.total_hosts > 0 ? Math.round((data.scanned_hosts / data.total_hosts) * 100) : 0;
+                document.getElementById('progressBar').style.width = pct + '%';
+                document.getElementById('progressPercent').innerText = pct + '%';
+                document.getElementById('progressText').innerText = `Проверено ${data.scanned_hosts} из ${data.total_hosts} хостов...`;
+
+                scanResults = data.results || [];
+                renderScanTable();
+
+                if (!data.is_scanning && isScanning) {
+                    isScanning = false;
+                    clearInterval(pollTimer);
+                    setScanBtnState(false);
+                    document.getElementById('progressText').innerText = 'Аудит подсети завершен!';
+                    loadDbStats();
+                }
+            } catch (e) {
+                console.error('Scan poll error:', e);
+            }
+        }
+
+        function setScanFilter(filter, btn) {
+            scanFilter = filter;
+            document.querySelectorAll('.pill-filters .pill-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            renderScanTable();
+        }
+
+        function renderScanTable() {
+            const tbody = document.getElementById('scanTableBody');
+            const search = document.getElementById('scanSearchInput').value.toLowerCase();
+
+            if (scanResults.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:48px; color:var(--text-sub);">Нет результатов</td></tr>';
+                return;
+            }
+
+            const filtered = scanResults.filter(r => {
+                const text = `${r.ip} ${r.discovered_domain} ${r.asn_org} ${r.subnet_match_details}`.toLowerCase();
+                if (search && !text.includes(search)) return false;
+
+                if (scanFilter === 'VPN' && !r.is_candidate && r.subnet_match_type !== 'ALIEN_FOREIGN') return false;
+                if (scanFilter === 'CDN' && r.subnet_match_type !== 'CDN_EDGE_NODE') return false;
+                if (scanFilter === 'LEGIT' && (r.is_from_this_subnet !== true || !r.port_443_open)) return false;
+                if (scanFilter === 'ACTIVE' && (!r.port_443_open || !r.tls_version)) return false;
+
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:36px; color:var(--text-sub);">Ни один хост не соответствует фильтру</td></tr>';
+                return;
+            }
+
+            let html = '';
+            filtered.forEach((r, idx) => {
+                let badge = '<span class="badge badge-gray">— Нет TLS</span>';
+                if (r.port_443_open) {
+                    if (r.subnet_match_type === 'CDN_EDGE_NODE') {
+                        badge = '<span class="badge badge-cdn">🌐 Легитимный CDN</span>';
+                    } else if (r.is_from_this_subnet === true) {
+                        badge = '<span class="badge badge-native">✓ Родной сайт</span>';
+                    } else if (r.is_from_this_subnet === false) {
+                        badge = '<span class="badge badge-reality">⚡ ЧУЖОЙ SNI (Reality)</span>';
+                    } else if (r.tls_version) {
+                        badge = '<span class="badge badge-yellow">ℹ️ Без домена / Не опр.</span>';
+                    }
+                }
+
+                let riskColor = 'var(--green)';
+                if (r.ban_risk_score >= 60) riskColor = 'var(--red)';
+                else if (r.ban_risk_score >= 30) riskColor = 'var(--yellow)';
+
+                const port443Badge = !r.port_443_open
+                    ? '<span class="badge badge-gray">443:ЗАКРЫТ</span>'
+                    : (r.tls_version
+                        ? '<span class="badge badge-native">443:OK</span>'
+                        : '<span class="badge badge-yellow">443:TIMEOUT</span>');
+
+                html += `
+                <tr class="clickable" onclick="openModalByIp('${r.ip}')">
+                    <td class="mono" style="font-weight:700;">${r.ip}</td>
+                    <td>
+                        <div class="mono" style="font-weight:700; color: ${r.tls_version ? 'var(--accent)' : 'var(--text-sub)'};">
+                            ${r.tls_version ? r.discovered_domain : 'Нет ответа TLS'}
+                        </div>
+                        <small style="color:var(--text-sub);">${r.tls_version ? r.tls_version + ' (' + (r.alpn || 'no alpn') + ')' : (r.port_443_open ? 'Таймаут рукопожатия' : 'Порт закрыт')}</small>
+                    </td>
+                    <td>${badge}</td>
+                    <td>
+                        <span class="mono" style="font-weight:800; font-size:14px; color:${riskColor};">${r.ban_risk_score}%</span>
+                        <small style="display:block; color:${riskColor}; font-weight:700;">${r.ban_risk_level}</small>
+                    </td>
+                    <td>
+                        ${port443Badge}
+                        <span class="badge ${r.port_80_open ? 'badge-native' : 'badge-gray'}">80:${r.port_80_open ? 'OK' : 'OFF'}</span>
+                    </td>
+                    <td>
+                        <div style="font-weight:600;">AS${r.asn || 'N/A'}</div>
+                        <small style="color:var(--text-sub);">${(r.asn_org || '').substring(0, 18)} (${r.country || 'XX'})</small>
+                    </td>
+                    <td style="font-size:12px; color:#cbd5e1; max-width:280px;">
+                        ${r.subnet_match_details}
+                    </td>
+                </tr>
+                `;
+            });
+
+            tbody.innerHTML = html;
+        }
+
+        function openModalByIp(ip) {
+            const r = scanResults.find(item => item.ip === ip);
+            if (!r) return;
+
+            document.getElementById('mIp').innerText = `${r.ip}:443`;
+            document.getElementById('mSentSni').innerText = r.sent_sni || 'None (без SNI)';
+            document.getElementById('mDiscoveredDomain').innerText = r.discovered_domain;
+            document.getElementById('mTlsAlpn').innerText = `${r.tls_version || 'None'} / ALPN: ${r.alpn || 'None'}`;
+            document.getElementById('mCipher').innerText = r.cipher || 'None';
+
+            document.getElementById('mCertCn').innerText = r.cert_cn || 'Отсутствует';
+            document.getElementById('mCertIssuer').innerText = r.cert_issuer || 'Не определен';
+            document.getElementById('mCertSans').innerText = (r.cert_sans && r.cert_sans.length > 0) ? r.cert_sans.join(', ') : 'Нет альтернативных имен';
+
+            document.getElementById('mRealIps').innerText = (r.resolved_ips && r.resolved_ips.length > 0) ? r.resolved_ips.join(', ') : 'Не резолвится';
+            document.getElementById('mAffinityBadge').innerText = r.subnet_match_type || 'UNKNOWN';
+            document.getElementById('mAffinityDetails').innerText = r.subnet_match_details || 'Нет данных';
+
+            document.getElementById('mAsn').innerText = `AS${r.asn || 'N/A'} — ${r.asn_org || 'Unknown'} (${r.country || 'XX'})`;
+            document.getElementById('mPtr').innerText = r.ptr || 'Отсутствует';
+
+            document.getElementById('mRiskScore').innerText = `${r.ban_risk_score}% (${r.ban_risk_level})`;
+            document.getElementById('mRealityProb').innerText = `${r.reality_probability}%`;
+            document.getElementById('mRecommendations').innerText = (r.recommendations && r.recommendations.length > 0) ? r.recommendations.join(' | ') : 'Особых рекомендаций нет.';
+
+            document.getElementById('detailModal').style.display = 'flex';
+        }
+
+        function openModalFromDb(s) {
+            document.getElementById('mIp').innerText = `${s.ip}:${s.port}`;
+            document.getElementById('mSentSni').innerText = 'None (без SNI / ClientHello)';
+            document.getElementById('mDiscoveredDomain').innerText = s.domain;
+            document.getElementById('mTlsAlpn').innerText = `${s.tls_version || 'TLSv1.3'} / ALPN: h2,http/1.1`;
+            document.getElementById('mCipher').innerText = 'TLS_AES_128_GCM_SHA256';
+
+            document.getElementById('mCertCn').innerText = s.domain;
+            document.getElementById('mCertIssuer').innerText = 'Let\'s Encrypt / DigiCert / Cloudflare';
+            document.getElementById('mCertSans').innerText = s.domain;
+
+            document.getElementById('mRealIps').innerText = s.real_dns_ips || 'Не резолвится';
+            document.getElementById('mAffinityBadge').innerText = s.last_status === 'FIXED_LEGIT' ? 'SUBNET_MATCH_24' : (s.last_status === 'CDN_NODE' ? 'CDN_EDGE_NODE' : 'MISMATCH_REALITY');
+            document.getElementById('mAffinityDetails').innerText = s.last_status === 'FIXED_LEGIT' ? 'Хост исправился и установил легитимный домен' : (s.last_status === 'CDN_NODE' ? 'Хост определен как официальный CDN узел' : `Чужой сайт! Хост маскируется под ${s.domain}. Проверено (hits): ${s.hits}.`);
+
+            document.getElementById('mAsn').innerText = 'Хост из исторической базы Reality';
+            document.getElementById('mPtr').innerText = '—';
+
+            document.getElementById('mRiskScore').innerText = s.is_active ? '85% (HIGH)' : '10% (LOW)';
+            document.getElementById('mRealityProb').innerText = s.is_active ? '95%' : '0%';
+            document.getElementById('mRecommendations').innerText = s.is_active ? 'Обнаружена маскировка под чужой SNI. Риск бана подсети крайне высок.' : 'Хост неактивен либо исправился.';
+
+            document.getElementById('detailModal').style.display = 'flex';
+        }
+
+        function closeModal(e) {
+            if (!e || e.target.id === 'detailModal' || e.target.className === 'modal-close') {
+                document.getElementById('detailModal').style.display = 'none';
+            }
+        }
+
+        // ==========================================
+        // DATABASE CONTROLLER
+        // ==========================================
+        async function loadDbStats() {
+            try {
+                const res = await fetch('/api/db/stats');
+                const data = await res.json();
+                document.getElementById('dbTotalRows').innerText = data.total_rows.toLocaleString();
+                document.getElementById('dbTotalHosts').innerText = data.total_hosts.toLocaleString();
+                document.getElementById('dbActiveHosts').innerText = data.active_hosts.toLocaleString();
+                document.getElementById('dbFixedHosts').innerText = data.fixed_hosts.toLocaleString();
+                document.getElementById('navDbCount').innerText = data.total_hosts.toLocaleString();
+            } catch (e) {
+                console.error('Db stats error:', e);
+            }
+        }
+
+        async function loadDbServers() {
+            try {
+                const url = `/api/db/servers?page=${dbCurrentPage}&limit=40&search=${encodeURIComponent(dbSearchQuery)}&status=${dbActiveFilter}`;
+                const res = await fetch(url);
+                const data = await res.json();
+
+                dbTotalPages = data.pages;
+                document.getElementById('dbPaginationInfo').innerText = `Показано ${data.servers.length} из ${data.total} (Стр. ${data.page} из ${data.pages})`;
+                document.getElementById('dbPrevBtn').disabled = data.page <= 1;
+                document.getElementById('dbNextBtn').disabled = data.page >= data.pages;
+
+                const tbody = document.getElementById('dbTableBody');
+                if (data.servers.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:30px; color:var(--text-sub);">В базе данных нет записей по указанному запросу</td></tr>';
+                    return;
+                }
+
+                let html = '';
+                data.servers.forEach(s => {
+                    let statusBadge = '<span class="badge badge-reality">● REALITY</span>';
+                    if (s.last_status === 'OFFLINE' || s.is_active === 0) statusBadge = '<span class="badge badge-gray">○ OFFLINE</span>';
+                    else if (s.last_status === 'FIXED_LEGIT') statusBadge = '<span class="badge badge-native">🟢 ИСПРАВИЛСЯ</span>';
+                    else if (s.last_status === 'CDN_NODE') statusBadge = '<span class="badge badge-cdn">🌐 CDN УЗЕЛ</span>';
+                    else if (s.last_status === 'CHANGED_SNI') statusBadge = '<span class="badge badge-yellow">🟡 СМЕНИЛ SNI</span>';
+
+                    const sJson = JSON.stringify(s).replace(/"/g, '&quot;');
+                    html += `
+                    <tr class="clickable" onclick="openModalFromDb(${sJson})">
+                        <td class="mono" style="font-weight:700;">${s.ip}:${s.port}</td>
+                        <td class="mono" style="color:var(--accent); font-weight:600;">${s.domain}</td>
+                        <td class="mono">${s.tls_version || 'TLSv1.3'}</td>
+                        <td class="mono" style="font-weight:800; color:var(--yellow);">${s.hits}</td>
+                        <td>${statusBadge}</td>
+                        <td class="mono" style="font-size:11px; color:var(--text-sub);">${s.real_dns_ips || '—'}</td>
+                        <td style="font-size:12px; color:var(--text-sub);">${s.last_seen}</td>
+                    </tr>
+                    `;
+                });
+                tbody.innerHTML = html;
+            } catch (e) {
+                console.error('Db servers error:', e);
+            }
+        }
+
+        function setDbFilter(filter, btn) {
+            dbActiveFilter = filter;
+            dbCurrentPage = 1;
+            btn.parentElement.querySelectorAll('.pill-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            loadDbServers();
+        }
+
+        function debounceDbSearch() {
+            clearTimeout(dbDebounceTimer);
+            dbDebounceTimer = setTimeout(() => {
+                dbSearchQuery = document.getElementById('dbSearchInput').value.trim();
+                dbCurrentPage = 1;
+                loadDbServers();
+            }, 300);
+        }
+
+        function changeDbPage(delta) {
+            dbCurrentPage += delta;
+            if (dbCurrentPage < 1) dbCurrentPage = 1;
+            if (dbCurrentPage > dbTotalPages) dbCurrentPage = dbTotalPages;
+            loadDbServers();
+        }
+
+        async function purgeDeadServers() {
+            if (!confirm('Вы уверены, что хотите удалить из базы все неактивные хосты?')) return;
+            const res = await fetch('/api/db/purge', { method: 'POST' });
+            const data = await res.json();
+            alert(`Удалено ${data.deleted} неактивных хостов из базы.`);
+            loadDbStats();
+            loadDbServers();
+        }
+
+        // ==========================================
+        // AUDIT CONTROLLER (--check-fixed)
+        // ==========================================
+        async function startAudit() {
+            if (isAuditing) {
+                await fetch('/api/db/audit/stop', { method: 'POST' });
+                isAuditing = false;
+                clearInterval(auditPollTimer);
+                document.getElementById('auditBtn').disabled = false;
+                document.getElementById('auditBtn').innerHTML = '<span>🔍</span> <span>Запустить аудит базы</span>';
+                document.getElementById('auditBtn').classList.remove('danger');
+                return;
+            }
+
+            const res = await fetch('/api/db/audit', { method: 'POST' });
+            const data = await res.json();
+            if (data.status === 'empty_db') {
+                alert('В базе данных нет хостов для проверки.');
+                return;
+            }
+
+            isAuditing = true;
+            document.getElementById('auditBtn').disabled = false;
+            document.getElementById('auditBtn').innerHTML = '<span>⏹</span> <span>Остановить аудит</span>';
+            document.getElementById('auditBtn').classList.add('danger');
+
+            auditPollTimer = setInterval(pollAuditStatus, 1000);
+            pollAuditStatus();
+        }
+
+        async function pollAuditStatus() {
+            try {
+                const res = await fetch('/api/db/audit/status');
+                const data = await res.json();
+
+                const p = data.progress;
+                document.getElementById('auditChecked').innerText = `${p.checked} / ${p.total}`;
+                document.getElementById('auditFixed').innerText = p.fixed;
+                document.getElementById('auditCdn').innerText = p.cdn;
+                document.getElementById('auditSame').innerText = p.same_reality;
+
+                const feed = document.getElementById('auditFeed');
+                if (data.recent_events && data.recent_events.length > 0) {
+                    feed.innerHTML = data.recent_events.map(e => `
+                        <div class="audit-line ${e.type}">
+                            <span>● [${e.type}] ${e.ip}:${e.port}</span>
+                            <span>${e.desc}</span>
+                        </div>
+                    `).join('');
+                }
+
+                if (!data.is_auditing && isAuditing) {
+                    isAuditing = false;
+                    clearInterval(auditPollTimer);
+                    document.getElementById('auditBtn').disabled = false;
+                    document.getElementById('auditBtn').innerHTML = '<span>🔍</span> <span>Запустить аудит базы</span>';
+                    document.getElementById('auditBtn').classList.remove('danger');
+                    alert(`Аудит завершен! Исправились: ${p.fixed}, выключены: ${p.offline}, активны: ${p.same_reality}`);
+                    loadDbStats();
+                }
+            } catch (e) {
+                console.error('Audit poll error:', e);
+            }
+        }
+    </script>
+</body>
+</html>

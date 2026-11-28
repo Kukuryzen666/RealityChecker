@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RealityChecker - Отчет аудита targets.txt</title>
+    <style>
+        :root {
+            --bg: #0b0f19;
+            --surface: #111827;
+            --surface-border: #1f2937;
+            --text-main: #f9fafb;
+            --text-muted: #9ca3af;
+            --accent: #3b82f6;
+            --purple: #8b5cf6;
+            --green: #10b981;
+            --yellow: #f59e0b;
+            --orange: #f97316;
+            --red: #ef4444;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+        body { background: var(--bg); color: var(--text-main); padding: 24px; }
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid var(--surface-border); }
+        .header h1 { font-size: 24px; font-weight: 700; color: #fff; display: flex; align-items: center; gap: 10px; }
+        .header .subtitle { color: var(--text-muted); font-size: 14px; margin-top: 4px; }
+        .badge-brand { background: linear-gradient(135deg, #3b82f6, #8b5cf6); color: #fff; padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; }
+
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 24px; }
+        .stat-card { background: var(--surface); border: 1px solid var(--surface-border); border-radius: 12px; padding: 18px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.3); }
+        .stat-card .label { font-size: 13px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; }
+        .stat-card .value { font-size: 28px; font-weight: 800; margin-top: 8px; }
+
+        .controls { background: var(--surface); border: 1px solid var(--surface-border); border-radius: 12px; padding: 16px; margin-bottom: 24px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+        .search-box { flex: 1; min-width: 250px; background: #1f2937; border: 1px solid #374151; color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 14px; outline: none; }
+        .filter-btn { background: #1f2937; color: var(--text-main); border: 1px solid #374151; padding: 8px 14px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600; transition: all 0.2s; }
+        .filter-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+        .table-container { background: var(--surface); border: 1px solid var(--surface-border); border-radius: 12px; overflow-x: auto; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.4); }
+        table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
+        th { background: #1a2234; color: var(--text-muted); padding: 12px 16px; font-weight: 600; text-transform: uppercase; font-size: 11px; letter-spacing: 0.5px; border-bottom: 1px solid var(--surface-border); }
+        td { padding: 14px 16px; border-bottom: 1px solid #1f2937; vertical-align: middle; }
+        tr:hover td { background: rgba(59, 130, 246, 0.05); }
+
+        .font-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+        .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 700; margin-right: 4px; }
+        .progress-bar-bg { background: #1f2937; height: 6px; border-radius: 3px; overflow: hidden; margin-top: 6px; width: 100px; }
+        .progress-bar-fill { height: 100%; border-radius: 3px; }
+        .recs-list { list-style: none; font-size: 12px; color: #d1d5db; line-height: 1.4; }
+        .recs-list li { margin-bottom: 4px; position: relative; padding-left: 14px; }
+        .recs-list li::before { content: "•"; position: absolute; left: 0; color: var(--yellow); }
+        .text-muted { color: var(--text-muted); }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <div>
+            <h1>RealityChecker <span>🛡️</span> <span class="badge-brand">VLESS REALITY AUDIT</span></h1>
+            <div class="subtitle">Аудит сетевых подсетей, детекция Xray VLESS-Reality и расчет вероятности блокировок ТСПУ/РКН/GFW</div>
+        </div>
+        <div style="text-align: right;">
+            <div style="font-size: 14px; font-weight: 600;">Цель: targets.txt</div>
+            <div class="text-muted" style="font-size: 12px;">Проверено хостов: 7</div>
+        </div>
+    </div>
+
+    <div class="stats-grid">
+        <div class="stat-card">
+            <div class="label">Всего хостов</div>
+            <div class="value" style="color: #60a5fa;">7</div>
+        </div>
+        <div class="stat-card">
+            <div class="label">Открыт порт 443 (HTTPS)</div>
+            <div class="value" style="color: #34d399;">7</div>
+        </div>
+        <div class="stat-card">
+            <div class="label">Кандидаты VLESS Reality</div>
+            <div class="value" style="color: #c084fc;">5</div>
+        </div>
+        <div class="stat-card">
+            <div class="label">Средний риск бана подсети</div>
+            <div class="value" style="color: #10b981;">
+                29.4%
+            </div>
+        </div>
+    </div>
+
+    <div class="controls">
+        <input type="text" id="searchInput" class="search-box" placeholder="Поиск по IP, домену, ASN или провайдеру..." onkeyup="filterTable()">
+        <div style="display: flex; gap: 8px;">
+            <button class="filter-btn active" onclick="setFilter('ALL', this)">Все</button>
+            <button class="filter-btn" onclick="setFilter('CANDIDATES', this)">Reality узлы (5)</button>
+            <button class="filter-btn" onclick="setFilter('CRITICAL', this)" style="color:#ef4444;">Critical (0)</button>
+            <button class="filter-btn" onclick="setFilter('HIGH', this)" style="color:#f97316;">High (2)</button>
+            <button class="filter-btn" onclick="setFilter('LOW', this)" style="color:#10b981;">Low (3)</button>
+        </div>
+    </div>
+
+    <div class="table-container">
+        <table id="resultsTable">
+            <thead>
+                <tr>
+                    <th>IP адрес</th>
+                    <th>Порты (443 / 80)</th>
+                    <th>TLS & ALPN</th>
+                    <th>Сертификат (CN / SAN)</th>
+                    <th>ASN & Провайдер</th>
+                    <th>Риск бана (РКН)</th>
+                    <th>VLESS Reality %</th>
+                    <th>Рекомендации по маскировке</th>
+                </tr>
+            </thead>
+            <tbody>
+                
+            <tr class="table-row" data-risk="LOW" data-candidate="true">
+                <td class="font-mono"><strong>1.1.1.1</strong></td>
+                <td>
+                    <span class="badge" style="background:#065f46;color:#34d399">
+                        443: OPEN
+                    </span>
+                    <span class="badge" style="background:#065f46;color:#34d399">
+                        80: OPEN
+                    </span>
+                </td>
+                <td>
+                    <div><strong>TLSv1.3</strong> / h2</div>
+                    <small class="text-muted">TLS_AES_256_GCM_SHA384</small>
+                </td>
+                <td>
+                    <div><code>SSL.com SSL Intermediate CA ECC R2</code></div>
+                    <small style="color:#f59e0b">
+                        ✗ SNI mismatch
+                    </small>
+                </td>
+                <td>
+                    <div><strong>AS13335</strong> APNIC and Cloudflare DNS</div>
+                    <small class="text-muted">Australia | PTR: one.one.one.one</small>
+                </td>
+                <td>
+                    <div style="font-weight:700;color:#10b981;">6.5% (LOW)</div>
+                    <div class="progress-bar-bg"><div class="progress-bar-fill" style="width:6.5%;background:#10b981;"></div></div>
+                </td>
+                <td>
+                    <div style="font-weight:600;color:#8b5cf6;">50.0%</div>
+                    <small>VLESS Reality Node</small>
+                </td>
+                <td>
+                    <ul class="recs-list"><span style='color:#9ca3af;'>Конфигурация чистая / замечаний нет</span></ul>
+                </td>
+            </tr>
+            
+            <tr class="table-row" data-risk="LOW" data-candidate="true">
+                <td class="font-mono"><strong>1.0.0.1</strong></td>
+                <td>
+                    <span class="badge" style="background:#065f46;color:#34d399">
+                        443: OPEN
+                    </span>
+                    <span class="badge" style="background:#065f46;color:#34d399">
+                        80: OPEN
+                    </span>
+                </td>
+                <td>
+                    <div><strong>TLSv1.3</strong> / h2</div>
+                    <small class="text-muted">TLS_AES_256_GCM_SHA384</small>
+                </td>
+                <td>
+                    <div><code>SSL.com SSL Intermediate CA ECC R2</code></div>
+                    <small style="color:#f59e0b">
+                        ✗ SNI mismatch
+                    </small>
+                </td>
+                <td>
+                    <div><strong>AS13335</strong> APNIC and Cloudflare DNS</div>
+                    <small class="text-muted">Australia | PTR: one.one.one.one</small>
+                </td>
+                <td>
+                    <div style="font-weight:700;color:#10b981;">6.5% (LOW)</div>
+                    <div class="progress-bar-bg"><div class="progress-bar-fill" style="width:6.5%;background:#10b981;"></div></div>
+                </td>
+                <td>
+                    <div style="font-weight:600;color:#8b5cf6;">50.0%</div>
+                    <small>VLESS Reality Node</small>
+                </td>
+                <td>
+                    <ul class="recs-list"><span style='color:#9ca3af;'>Конфигурация чистая / замечаний нет</span></ul>
+                </td>
+            </tr>
+            
+            <tr class="table-row" data-risk="LOW" data-candidate="true">
+                <td class="font-mono"><strong>1.1.1.2</strong></td>
+                <td>
+                    <span class="badge" style="background:#065f46;color:#34d399">
+                        443: OPEN
+                    </span>
+                    <span class="badge" style="background:#065f46;color:#34d399">
+                        80: OPEN
+                    </span>
+                </td>
+                <td>
+                    <div><strong>TLSv1.3</strong> / h2</div>
+                    <small class="text-muted">TLS_AES_256_GCM_SHA384</small>
+                </td>
+                <td>
+                    <div><code>SSL.com TLS Issuing ECC CA R2</code></div>
+                    <small style="color:#f59e0b">
+                        ✗ SNI mismatch
+                    </small>
+                </td>
+                <td>
+                    <div><strong>AS13335</strong> APNIC and Cloudflare DNS</div>
+                    <small class="text-muted">Australia | PTR: security.cloudflare-dns.com</small>
+                </td>
+                <td>
+                    <div style="font-weight:700;color:#10b981;">6.5% (LOW)</div>
+                    <div class="progress-bar-bg"><div class="progress-bar-fill" style="width:6.5%;background:#10b981;"></div></div>
+                </td>
+                <td>
+                    <div style="font-weight:600;color:#8b5cf6;">50.0%</div>
+                    <small>VLESS Reality Node</small>
+                </td>
+                <td>
+                    <ul class="recs-list"><span style='color:#9ca3af;'>Конфигурация чистая / замечаний нет</span></ul>
+                </td>
+            </tr>
+            
+            <tr class="table-row" data-risk="MODERATE" data-candidate="false">
+                <td class="font-mono"><strong>104.16.132.229</strong></td>
+                <td>
+                    <span class="badge" style="background:#065f46;color:#34d399">
+                        443: OPEN
+                    </span>
+                    <span class="badge" style="background:#065f46;color:#34d399">
+                        80: OPEN
+                    </span>
+                </td>
+                <td>
+                    <div><strong>N/A</strong> / None</div>
+                    <small class="text-muted"></small>
+                </td>
+                <td>
+                    <div><code>No Cert</code></div>
+                    <small style="color:#f59e0b">
+                        ✗ SNI mismatch
+                    </small>
+                </td>
+                <td>
+                    <div><strong>AS13335</strong> Cloudflare, Inc.</div>
+                    <small class="text-muted">Canada | PTR: None</small>
+                </td>
+                <td>
+                    <div style="font-weight:700;color:#f59e0b;">37.0% (MODERATE)</div>
+                    <div class="progress-bar-bg"><div class="progress-bar-fill" style="width:37.0%;background:#f59e0b;"></div></div>
+                </td>
+                <td>
+                    <div style="font-weight:600;color:#9ca3af;">0.0%</div>
+                    <small>Non-candidate</small>
+                </td>
+                <td>
+                    <ul class="recs-list"><li>Добавьте валидную PTR-запись в панели хостинга для уменьшения подозрительности IP.</li><li>Обязательно включите поддержку TLS 1.3 в Xray / fallback веб-сервере. Без TLS 1.3 Reality уязвим к перехвату.</li></ul>
+                </td>
+            </tr>
+            
+            <tr class="table-row" data-risk="MODERATE" data-candidate="false">
+                <td class="font-mono"><strong>104.16.133.229</strong></td>
+                <td>
+                    <span class="badge" style="background:#065f46;color:#34d399">
+                        443: OPEN
+                    </span>
+                    <span class="badge" style="background:#065f46;color:#34d399">
+                        80: OPEN
+                    </span>
+                </td>
+                <td>
+                    <div><strong>N/A</strong> / None</div>
+                    <small class="text-muted"></small>
+                </td>
+                <td>
+                    <div><code>No Cert</code></div>
+                    <small style="color:#f59e0b">
+                        ✗ SNI mismatch
+                    </small>
+                </td>
+                <td>
+                    <div><strong>AS13335</strong> Cloudflare, Inc.</div>
+                    <small class="text-muted">Canada | PTR: None</small>
+                </td>
+                <td>
+                    <div style="font-weight:700;color:#f59e0b;">37.0% (MODERATE)</div>
+                    <div class="progress-bar-bg"><div class="progress-bar-fill" style="width:37.0%;background:#f59e0b;"></div></div>
+                </td>
+                <td>
+                    <div style="font-weight:600;color:#9ca3af;">0.0%</div>
+                    <small>Non-candidate</small>
+                </td>
+                <td>
+                    <ul class="recs-list"><li>Добавьте валидную PTR-запись в панели хостинга для уменьшения подозрительности IP.</li><li>Обязательно включите поддержку TLS 1.3 в Xray / fallback веб-сервере. Без TLS 1.3 Reality уязвим к перехвату.</li></ul>
+                </td>
+            </tr>
+            
+            <tr class="table-row" data-risk="HIGH" data-candidate="true">
+                <td class="font-mono"><strong>8.8.4.4</strong></td>
+                <td>
+                    <span class="badge" style="background:#065f46;color:#34d399">
+                        443: OPEN
+                    </span>
+                    <span class="badge" style="background:#7f1d1d;color:#fca5a5">
+                        80: CLOSED
+                    </span>
+                </td>
+                <td>
+                    <div><strong>TLSv1.3</strong> / h2</div>
+                    <small class="text-muted">TLS_AES_256_GCM_SHA384</small>
+                </td>
+                <td>
+                    <div><code>WR2</code></div>
+                    <small style="color:#f59e0b">
+                        ✗ SNI mismatch
+                    </small>
+                </td>
+                <td>
+                    <div><strong>AS15169</strong> Google Public DNS</div>
+                    <small class="text-muted">United States | PTR: dns.google</small>
+                </td>
+                <td>
+                    <div style="font-weight:700;color:#f97316;">56.0% (HIGH)</div>
+                    <div class="progress-bar-bg"><div class="progress-bar-fill" style="width:56.0%;background:#f97316;"></div></div>
+                </td>
+                <td>
+                    <div style="font-weight:600;color:#8b5cf6;">60.0%</div>
+                    <small>VLESS Reality Node</small>
+                </td>
+                <td>
+                    <ul class="recs-list"><li>Замените SNI 'gateway.icloud.com' на домен, который легитимно хостится в ASN 15169 (Google Public DNS), например локальное зеркало дистрибутива или CDN, разрешающий трафик.</li><li>Откройте порт 80 (HTTP) и настройте автоматический 301 Redirect на HTTPS, чтобы имитировать обычный веб-сервер и обмануть автоматические сканеры ТСПУ.</li></ul>
+                </td>
+            </tr>
+            
+            <tr class="table-row" data-risk="HIGH" data-candidate="true">
+                <td class="font-mono"><strong>8.8.8.8</strong></td>
+                <td>
+                    <span class="badge" style="background:#065f46;color:#34d399">
+                        443: OPEN
+                    </span>
+                    <span class="badge" style="background:#7f1d1d;color:#fca5a5">
+                        80: CLOSED
+                    </span>
+                </td>
+                <td>
+                    <div><strong>TLSv1.3</strong> / h2</div>
+                    <small class="text-muted">TLS_AES_256_GCM_SHA384</small>
+                </td>
+                <td>
+                    <div><code>WR2</code></div>
+                    <small style="color:#f59e0b">
+                        ✗ SNI mismatch
+                    </small>
+                </td>
+                <td>
+                    <div><strong>AS15169</strong> Google Public DNS</div>
+                    <small class="text-muted">United States | PTR: dns.google</small>
+                </td>
+                <td>
+                    <div style="font-weight:700;color:#f97316;">56.0% (HIGH)</div>
+                    <div class="progress-bar-bg"><div class="progress-bar-fill" style="width:56.0%;background:#f97316;"></div></div>
+                </td>
+                <td>
+                    <div style="font-weight:600;color:#8b5cf6;">60.0%</div>
+                    <small>VLESS Reality Node</small>
+                </td>
+                <td>
+                    <ul class="recs-list"><li>Замените SNI 'gateway.icloud.com' на домен, который легитимно хостится в ASN 15169 (Google Public DNS), например локальное зеркало дистрибутива или CDN, разрешающий трафик.</li><li>Откройте порт 80 (HTTP) и настройте автоматический 301 Redirect на HTTPS, чтобы имитировать обычный веб-сервер и обмануть автоматические сканеры ТСПУ.</li></ul>
+                </td>
+            </tr>
+            
+            </tbody>
+        </table>
+    </div>
+
+    <script>
+        let currentFilter = 'ALL';
+
+        function setFilter(type, btn) {
+            currentFilter = type;
+            document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            filterTable();
+        }
+
+        function filterTable() {
+            const query = document.getElementById('searchInput').value.toLowerCase();
+            const rows = document.querySelectorAll('.table-row');
+
+            rows.forEach(row => {
+                const text = row.innerText.toLowerCase();
+                const risk = row.getAttribute('data-risk');
+                const isCandidate = row.getAttribute('data-candidate') === 'true';
+
+                let matchesFilter = true;
+                if (currentFilter === 'CANDIDATES' && !isCandidate) matchesFilter = false;
+                if (currentFilter === 'CRITICAL' && risk !== 'CRITICAL') matchesFilter = false;
+                if (currentFilter === 'HIGH' && risk !== 'HIGH') matchesFilter = false;
+                if (currentFilter === 'LOW' && risk !== 'LOW') matchesFilter = false;
+
+                const matchesQuery = text.includes(query);
+                row.style.display = (matchesFilter && matchesQuery) ? '' : 'none';
+            });
+        }
+    </script>
+</body>
+</html>
