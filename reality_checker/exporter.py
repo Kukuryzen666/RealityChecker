@@ -7,6 +7,7 @@ import csv
 import json
 import os
 from dataclasses import asdict
+from html import escape
 from typing import Dict, List
 from reality_checker.risk_engine import BanRiskEngine
 from reality_checker.scanner import ScanResult
@@ -40,7 +41,7 @@ class ReportExporter:
             "PTR",
             "Ban_Risk_Score",
             "Ban_Risk_Level",
-            "Reality_Probability",
+            "Reality_Score",
             "Is_Reality_Candidate",
             "TCP_RTT_ms",
             "Handshake_RTT_ms",
@@ -58,7 +59,7 @@ class ReportExporter:
                     "Discovered_Domain": r.discovered_domain,
                     "Is_From_This_Subnet": (
                         "ДА" if r.is_from_this_subnet is True
-                        else ("НЕТ (Чужой сайт)" if r.is_from_this_subnet is False else f"— ({r.subnet_match_type})")
+                        else ("Расхождение DNS" if r.is_from_this_subnet is False else f"— ({r.subnet_match_type})")
                     ),
                     "Subnet_Match_Type": r.subnet_match_type,
                     "Subnet_Match_Details": r.subnet_match_details,
@@ -75,9 +76,9 @@ class ReportExporter:
                     "ASN_Org": r.network_info.asn_org if r.network_info else "",
                     "Country": r.network_info.country if r.network_info else "",
                     "PTR": r.network_info.ptr if r.network_info else "",
-                    "Ban_Risk_Score": f"{r.risk.ban_risk_score}%" if r.risk else "0%",
-                    "Ban_Risk_Level": r.risk.ban_risk_level if r.risk else "LOW",
-                    "Reality_Probability": f"{r.risk.vless_reality_probability}%" if r.risk else "0%",
+                    "Ban_Risk_Score": r.risk.ban_risk_score if r.risk else None,
+                    "Ban_Risk_Level": r.risk.ban_risk_level if r.risk else "UNKNOWN",
+                    "Reality_Score": r.risk.vless_reality_probability if r.risk else None,
                     "Is_Reality_Candidate": r.risk.is_reality_candidate if r.risk else False,
                     "TCP_RTT_ms": r.tcp_rtt_ms or "",
                     "Handshake_RTT_ms": r.handshake_rtt_ms or "",
@@ -126,9 +127,10 @@ class ReportExporter:
                         "ptr": r.network_info.ptr if r.network_info else None,
                     },
                     "risk": {
-                        "ban_risk_score": r.risk.ban_risk_score if r.risk else 0.0,
-                        "ban_risk_level": r.risk.ban_risk_level if r.risk else "LOW",
-                        "reality_probability": r.risk.vless_reality_probability if r.risk else 0.0,
+                        "ban_risk_score": r.risk.ban_risk_score if r.risk else None,
+                        "ban_risk_level": r.risk.ban_risk_level if r.risk else "UNKNOWN",
+                        "reality_score": r.risk.vless_reality_probability if r.risk else None,
+                        "reality_probability": r.risk.vless_reality_probability if r.risk else None,
                         "is_candidate": r.risk.is_reality_candidate if r.risk else False,
                         "recommendations": r.risk.recommendations if r.risk else [],
                     },
@@ -148,50 +150,44 @@ class ReportExporter:
     @staticmethod
     def generate_summary(results: List[ScanResult]) -> dict:
         """Calculate summary statistics and subnet doom verdict."""
-        total = len(results)
-        active_tls = sum(1 for r in results if r.port_443_open and r.tls_version)
-        silent_tcp = sum(1 for r in results if r.port_443_open and not r.tls_version)
-        native_count = sum(1 for r in results if r.is_from_this_subnet is True and r.port_443_open)
-        alien_count = sum(1 for r in results if r.is_from_this_subnet is False and r.port_443_open)
-        reality_candidates = sum(1 for r in results if r.risk and r.risk.is_reality_candidate)
-
-        risk_levels = {"LOW": 0, "MODERATE": 0, "HIGH": 0, "CRITICAL": 0}
-        total_risk = 0.0
-        active_with_risk = 0
-
-        for r in results:
-            if r.risk and r.port_443_open:
-                risk_levels[r.risk.ban_risk_level] = risk_levels.get(r.risk.ban_risk_level, 0) + 1
-                total_risk += r.risk.ban_risk_score
-                active_with_risk += 1
-
         verdict = BanRiskEngine.evaluate_subnet_verdict(results)
-        avg_risk = verdict.avg_ban_risk
+        risk_levels = dict.fromkeys(("LOW", "MODERATE", "HIGH", "CRITICAL", "UNKNOWN"), 0)
+        for result in results:
+            level = result.risk.ban_risk_level if result.risk else "UNKNOWN"
+            risk_levels[level] += 1
 
         return {
-            "total_scanned": total,
-            "active_https_hosts": active_tls,
-            "silent_tcp_hosts": silent_tcp,
-            "native_subnet_sites": native_count,
-            "alien_foreign_sites": alien_count,
-            "reality_candidates": reality_candidates,
-            "average_ban_risk_score": avg_risk,
+            "total_scanned": verdict.scanned_host_count,
+            "active_https_hosts": verdict.active_https_count,
+            "silent_tcp_hosts": sum(1 for r in results if r.port_443_open and not r.tls_version),
+            "native_subnet_sites": verdict.native_sni_count,
+            "alien_foreign_sites": verdict.alien_sni_count,
+            "reality_candidates": sum(1 for r in results if r.risk and r.risk.is_reality_candidate),
+            "average_ban_risk_score": verdict.avg_ban_risk,
+            "score_unit": "points_out_of_100",
             "risk_distribution": risk_levels,
             "subnet_verdict": asdict(verdict),
         }
 
     @staticmethod
     def to_html(results: List[ScanResult], file_path: str, target_name: str = "Subnet Scan"):
-        """Generate a sleek, simple, highly-readable HTML audit report with sent vs received SNI."""
+        os.makedirs(os.path.dirname(os.path.abspath(file_path)), exist_ok=True)
+        with open(file_path, "w", encoding="utf-8") as file:
+            file.write(ReportExporter.render_html(results, target_name))
+
+    @staticmethod
+    def render_html(results: List[ScanResult], target_name: str = "Subnet Scan") -> str:
         summary = ReportExporter.generate_summary(results)
-        verdict = BanRiskEngine.evaluate_subnet_verdict(results)
-        verdict_bg = "rgba(239, 68, 68, 0.15)" if verdict.status == "DOOMED" else ("rgba(245, 158, 11, 0.15)" if verdict.status == "WARNING" else "rgba(16, 185, 129, 0.15)")
-        verdict_icon = "⛔" if verdict.status == "DOOMED" else ("⚠️" if verdict.status == "WARNING" else "🛡️")
+        verdict = summary["subnet_verdict"]
+        verdict_color = verdict["badge_color"]
+        avg_risk = verdict["avg_ban_risk"]
+        avg_label = f"{avg_risk} / 100" if avg_risk is not None else "—"
+        target_name = escape(target_name)
 
         rows_html = []
         for r in results:
-            risk_level = r.risk.ban_risk_level if r.risk else "LOW"
-            risk_score = r.risk.ban_risk_score if r.risk else 0.0
+            risk_level = r.risk.ban_risk_level if r.risk else "UNKNOWN"
+            risk_score = r.risk.ban_risk_score if r.risk else None
 
             level_colors = {
                 "LOW": "#10b981",
@@ -200,11 +196,12 @@ class ReportExporter:
                 "CRITICAL": "#ef4444",
             }
             color = level_colors.get(risk_level, "#6b7280")
+            score_label = f"{risk_score} / 100" if risk_score is not None else "—"
 
             if r.is_from_this_subnet is True:
-                native_badge = '<span style="background:#064e3b; color:#34d399; padding:4px 8px; border-radius:6px; font-weight:700; font-size:12px;">✓ Да (Родной)</span>'
+                native_badge = '<span style="background:#064e3b; color:#34d399; padding:4px 8px; border-radius:6px; font-weight:700; font-size:12px;">✓ Есть в DNS</span>'
             elif r.is_from_this_subnet is False:
-                native_badge = '<span style="background:#7f1d1d; color:#fca5a5; padding:4px 8px; border-radius:6px; font-weight:700; font-size:12px;">⚠️ НЕТ (Чужой сайт)</span>'
+                native_badge = '<span style="background:#7f1d1d; color:#fca5a5; padding:4px 8px; border-radius:6px; font-weight:700; font-size:12px;">⚠️ Расхождение DNS</span>'
             elif r.subnet_match_type == "CDN_EDGE_NODE":
                 native_badge = '<span style="background:#1e3a8a; color:#93c5fd; padding:4px 8px; border-radius:6px; font-weight:700; font-size:12px;">🌐 CDN узел</span>'
             elif r.subnet_match_type == "SNI_REQUIRED":
@@ -218,43 +215,47 @@ class ReportExporter:
             else:
                 native_badge = '<span style="background:#21262d; color:#8b949e; padding:4px 8px; border-radius:6px; font-weight:700; font-size:12px;">— (Нет TLS)</span>'
 
-            port_443_badge = '443:OK' if (r.port_443_open and r.tls_version) else (f'443:{r.subnet_match_type}' if r.port_443_open else '443:ЗАКРЫТ')
+            port_443_badge = '443:OK' if (r.port_443_open and r.tls_version) else (f'443:{r.subnet_match_type}' if r.port_443_open else '443:НЕТ TCP')
             port_443_color = '#34d399' if (r.port_443_open and r.tls_version) else ('#f59e0b' if r.port_443_open else '#9ca3af')
             port_443_bg = '#065f46' if (r.port_443_open and r.tls_version) else ('#21262d' if r.port_443_open else '#374151')
 
             domain_color = "#60a5fa" if (r.tls_version or r.subnet_match_type in ("SNI_REQUIRED", "HTTP_DEVICE", "HTTP_ONLY")) else "#8b949e"
 
+            network = r.network_info
+            asn = escape(str(network.asn or "—")) if network else "—"
+            org = escape((network.asn_org or "")[:20]) if network else ""
+            country = escape(network.country or "") if network else ""
             rows_html.append(f"""
             <tr class="table-row">
-                <td style="font-family:monospace; font-weight:700; font-size:14px;">{r.ip}</td>
+                <td style="font-family:monospace; font-weight:700; font-size:14px;">{escape(r.ip)}</td>
                 <td>
                     <div style="font-size:11px; color:#94a3b8; margin-bottom:2px;">
-                        📤 Отправлен: <span style="color:#f0f6fc; font-weight:600;">{r.sent_sni}</span>
+                        📤 Отправлен: <span style="color:#f0f6fc; font-weight:600;">{escape(r.sent_sni)}</span>
                     </div>
                     <div style="font-weight:700; font-size:14px; color:{domain_color};">
-                        📥 В итоге: {r.discovered_domain}
+                        📥 Наблюдалось: {escape(r.discovered_domain)}
                     </div>
                 </td>
                 <td>{native_badge}</td>
                 <td>
-                    <span style="font-weight:800; font-size:15px; color:{color};">{risk_score}%</span>
+                    <span style="font-weight:800; font-size:15px; color:{color};">{score_label}</span>
                     <small style="display:block; color:{color}; font-weight:600;">{risk_level}</small>
                 </td>
                 <td>
-                    <span class="badge" style="background:{port_443_bg}; color:{port_443_color};">{port_443_badge}</span>
+                    <span class="badge" style="background:{port_443_bg}; color:{port_443_color};">{escape(port_443_badge)}</span>
                     <span class="badge" style="background:{'#065f46' if r.port_80_open else '#7f1d1d'}; color:{'#34d399' if r.port_80_open else '#fca5a5'};">80:{'OK' if r.port_80_open else 'ЗАКРЫТ'}</span>
                 </td>
                 <td>
-                    <div><strong>AS{r.network_info.asn or 'N/A'}</strong> {r.network_info.asn_org[:20] if r.network_info else ''}</div>
-                    <small style="color:#94a3b8;">{r.network_info.country if r.network_info else ''}</small>
+                    <div><strong>AS{asn}</strong> {org}</div>
+                    <small style="color:#94a3b8;">{country}</small>
                 </td>
                 <td style="font-size:12px; color:#cbd5e1; max-width:280px;">
-                    {r.subnet_match_details}
+                    {escape(r.subnet_match_details)}
                 </td>
             </tr>
             """)
 
-        html_content = f"""<!DOCTYPE html>
+        return f"""<!DOCTYPE html>
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
@@ -264,9 +265,9 @@ class ReportExporter:
         body {{ background: #0b0f19; color: #f9fafb; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 24px; margin: 0; }}
         .container {{ max-width: 1240px; margin: 0 auto; }}
         h1 {{ font-size: 22px; font-weight: 800; display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }}
-        .verdict-card {{ background: {verdict_bg}; border: 2px solid {verdict.badge_color}; border-radius: 12px; padding: 18px 22px; margin-bottom: 24px; }}
+        .verdict-card {{ background: #111827; border: 2px solid {verdict_color}; border-radius: 12px; padding: 18px 22px; margin-bottom: 24px; }}
         .verdict-header {{ display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }}
-        .verdict-title {{ font-size: 20px; font-weight: 900; color: {verdict.badge_color}; }}
+        .verdict-title {{ font-size: 20px; font-weight: 900; color: {verdict_color}; }}
         .verdict-desc {{ margin: 0; font-size: 14px; line-height: 1.6; color: #e2e8f0; }}
         .stats-grid {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 24px; }}
         .stat-card {{ background: #111827; border: 1px solid #1f293d; border-radius: 12px; padding: 16px; }}
@@ -286,10 +287,10 @@ class ReportExporter:
         
         <div class="verdict-card">
             <div class="verdict-header">
-                <span style="font-size:24px;">{verdict_icon}</span>
-                <span class="verdict-title">{verdict.title}</span>
+                <span style="font-size:24px;"></span>
+                <span class="verdict-title">{escape(verdict["title"])}</span>
             </div>
-            <p class="verdict-desc">{verdict.explanation}</p>
+            <p class="verdict-desc">{escape(verdict["explanation"])}</p>
         </div>
 
         <div class="stats-grid">
@@ -298,18 +299,16 @@ class ReportExporter:
                 <div class="val" style="color:#60a5fa;">{summary['total_scanned']}</div>
             </div>
             <div class="stat-card">
-                <div class="label">Родные сайты подсети</div>
+                <div class="label">Адрес есть в DNS</div>
                 <div class="val" style="color:#34d399;">{summary['native_subnet_sites']}</div>
             </div>
             <div class="stat-card">
-                <div class="label">Чужие сайты (Риск бана)</div>
+                <div class="label">Расхождения DNS</div>
                 <div class="val" style="color:#f87171;">{summary['alien_foreign_sites']}</div>
             </div>
             <div class="stat-card">
-                <div class="label">Средний шанс бана подсети</div>
-                <div class="val" style="color:{'#ef4444' if summary['average_ban_risk_score'] >= 60 else ('#f59e0b' if summary['average_ban_risk_score'] >= 30 else '#10b981')};">
-                    {summary['average_ban_risk_score']}%
-                </div>
+                <div class="label">Балл эвристики по подсети</div>
+                <div class="val" style="color:{verdict_color};">{avg_label}</div>
             </div>
         </div>
 
@@ -318,9 +317,9 @@ class ReportExporter:
                 <thead>
                     <tr>
                         <th>IP адрес</th>
-                        <th>Отправлен SNI ➔ Получен в итоге</th>
-                        <th>Из этой подсети?</th>
-                        <th>Шанс бана</th>
+                        <th>Отправленный SNI и наблюдавшееся имя</th>
+                        <th>Сопоставление с DNS</th>
+                        <th>Балл эвристики</th>
                         <th>Порты</th>
                         <th>Провайдер</th>
                         <th>Результат проверки</th>
@@ -335,6 +334,3 @@ class ReportExporter:
 </body>
 </html>
 """
-        os.makedirs(os.path.dirname(os.path.abspath(file_path)), exist_ok=True)
-        with open(file_path, "w", encoding="utf-8") as f:
-            f.write(html_content)

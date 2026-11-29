@@ -3,14 +3,19 @@ Unit and integration tests for RealityChecker.
 """
 
 import asyncio
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import AsyncMock, patch
 from reality_checker.config import KNOWN_HOSTING_ASNS, SNI_OWNER_ASNS, WEIGHTS
 from reality_checker.asn_lookup import ASNResolver, IPNetworkInfo
+from reality_checker.db import RealityDatabase
 from reality_checker.risk_engine import BanRiskEngine
 from reality_checker.sni_matcher import SNIMatcher
 from reality_checker.scanner import (
     RealityScanner,
     ScanResult,
+    certificate_matches_name,
     clean_and_validate_domain,
     extract_primary_domain,
     is_placeholder_domain,
@@ -71,8 +76,8 @@ class TestRiskEngine(unittest.TestCase):
             ptr_vps_leak=False,
             cert_matches_sni=False,
         )
-        self.assertEqual(res.ban_risk_score, 0.0)
-        self.assertEqual(res.ban_risk_level, "LOW")
+        self.assertIsNone(res.ban_risk_score)
+        self.assertEqual(res.ban_risk_level, "UNKNOWN")
         self.assertFalse(res.is_reality_candidate)
 
     def test_timeout_tls_not_scored_as_active_risk(self):
@@ -91,8 +96,8 @@ class TestRiskEngine(unittest.TestCase):
             ptr_vps_leak=False,
             cert_matches_sni=False,
         )
-        self.assertEqual(res.ban_risk_score, 0.0)
-        self.assertEqual(res.ban_risk_level, "LOW")
+        self.assertIsNone(res.ban_risk_score)
+        self.assertEqual(res.ban_risk_level, "UNKNOWN")
         self.assertFalse(res.is_reality_candidate)
 
     def test_high_risk_vps_setup(self):
@@ -155,6 +160,11 @@ class TestSNIMatcher(unittest.TestCase):
 
 
 class TestScannerTargets(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.scanner = RealityScanner(db=RealityDatabase(str(Path(directory.name) / "scanner.db")))
+
     def test_expand_cidr(self):
         ips = RealityScanner.expand_targets("192.168.1.0/30")
         self.assertEqual(len(ips), 2)
@@ -166,7 +176,8 @@ class TestScannerTargets(unittest.TestCase):
         self.assertEqual(dom, "belka-games.com")
 
     def test_subnet_match_logic(self):
-        scanner = RealityScanner()
+        scanner = self.scanner
+        scanner.resolve_domain_async = AsyncMock(return_value=["1.1.1.1"])
         async def run_check():
             res = await scanner.check_domain_subnet_match("cloudflare-dns.com", "1.1.1.1", 13335, "Cloudflare")
             self.assertTrue(res.is_from_this_subnet)
@@ -179,17 +190,43 @@ class TestScannerTargets(unittest.TestCase):
         self.assertIsNone(clean_and_validate_domain("test.localdomain"))
         self.assertEqual(clean_and_validate_domain("*.google-analytics.com"), "google-analytics.com")
 
-    def test_cdn_spoof_on_vps_detected(self):
-        scanner = RealityScanner()
+    def test_tls_dns_mismatch_does_not_confirm_reality(self):
+        scanner = self.scanner
+        scanner.resolve_domain_async = AsyncMock(return_value=["104.16.0.1"])
+
         async def run_check():
-            # Cloudflare domain hosted on Hetzner AS24940 (not Cloudflare ASN) -> VLESS-Reality!
-            res = await scanner.verify_sni_affinity("www.cloudflare.com", "95.217.1.1", "TLSv1.3", ["www.cloudflare.com"], target_asn=24940)
-            self.assertTrue(res["is_vpn"])
-            self.assertFalse(res["is_cdn"])
+            for version in ("TLSv1.2", "TLSv1.3"):
+                result = await scanner.verify_sni_affinity(
+                    "www.cloudflare.com", "198.51.100.1", version, ["www.cloudflare.com"], target_asn=24940,
+                )
+                self.assertEqual(result["status"], "DNS_MISMATCH")
+                self.assertFalse(result["is_vpn"])
+                self.assertFalse(result["is_cdn"])
+
         asyncio.run(run_check())
 
+    def test_prefix_match_does_not_confirm_host(self):
+        self.scanner.resolve_domain_async = AsyncMock(return_value=["198.51.101.4"])
+        result = asyncio.run(self.scanner.check_domain_subnet_match("host.example", "198.51.100.4"))
+        self.assertEqual(result.match_type, "SUBNET_MATCH_16")
+        self.assertIsNone(result.is_from_this_subnet)
+
+    def test_asn_expansion_shares_cidr_limit(self):
+        with patch("reality_checker.scanner.fetch_asn_prefixes", return_value=("64512", ["198.0.0.0/15"])):
+            self.assertEqual(RealityScanner.expand_targets("AS64512"), [])
+        with patch("reality_checker.scanner.MAX_SCAN_TARGETS", 4), patch(
+            "reality_checker.scanner.fetch_asn_prefixes",
+            return_value=("64512", ["198.51.100.0/30", "198.51.100.4/30", "198.51.100.8/30"]),
+        ):
+            self.assertEqual(RealityScanner.expand_targets("AS64512"), [])
+
+    def test_certificate_name_matches_only_a_single_wildcard_label(self):
+        self.assertTrue(certificate_matches_name("www.host.example", ["*.host.example"]))
+        self.assertFalse(certificate_matches_name("a.b.host.example", ["*.host.example"]))
+        self.assertFalse(certificate_matches_name("host.example", ["*.host.example"]))
+
     def test_unresolved_domain_not_marked_reality(self):
-        scanner = RealityScanner()
+        scanner = self.scanner
         async def fake_resolve(_dom):
             return []
         scanner.resolve_domain_async = fake_resolve
@@ -210,7 +247,7 @@ class TestScannerTargets(unittest.TestCase):
             async def fake_port80(ip, port):
                 return False, None, False, None, None, None
             async def fake_tcp(ip, port):
-                return True, 50.0
+                return True, 50.0, "OPEN"
             async def fake_tls(ip, port, sni, probe_timeout=None):
                 if sni is None:
                     return {"version": "TLSv1.3", "alpn": "h2", "cipher": "TLS_AES_256_GCM_SHA384", "cn": None, "raw_cn": "invalid2.invalid", "sans": [], "issuer": "invalid2.invalid", "is_no_sni_stub": True, "handshake_rtt_ms": 110.0, "http_status": None, "http_server": None, "error": None}
@@ -224,10 +261,14 @@ class TestScannerTargets(unittest.TestCase):
             scanner._probe_tls = fake_tls
             scanner.resolve_domain_async = fake_resolve
 
-            res = asyncio.run(scanner.scan_single_ip("95.85.235.19"))
+            async def scan():
+                return [result async for result in scanner.scan_subnet_generator(["95.85.235.19"])]
+
+            res, = asyncio.run(scan())
             self.assertEqual(res.discovered_domain, "google-analytics.com")
-            self.assertTrue(res.is_vpn)
-            self.assertEqual(res.status, "REALITY_VPN")
+            self.assertFalse(res.is_vpn)
+            self.assertEqual(res.status, "DNS_MISMATCH")
+            self.assertEqual(db.query_servers()["servers"][0]["last_status"], "REALITY_CANDIDATE")
             self.assertGreaterEqual(res.risk.ban_risk_score, 60.0)
             self.assertGreaterEqual(res.risk.vless_reality_probability, 85.0)
             self.assertTrue(res.risk.is_reality_candidate)
@@ -255,7 +296,7 @@ class TestScannerTargets(unittest.TestCase):
         self.assertEqual(len(forwarded), 1)
         self.assertIsInstance(forwarded[0]["exception"], RuntimeError)
 
-    def test_ip_cert_from_trusted_ca_is_legit(self):
+    def test_ip_cert_is_only_a_san_observation(self):
         import tempfile, os
         from reality_checker.db import RealityDatabase
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -266,7 +307,7 @@ class TestScannerTargets(unittest.TestCase):
             async def fake_port80(ip, port):
                 return True, 301, True, f"https://{ip}/", "nginx", None
             async def fake_tcp(ip, port):
-                return True, 45.0
+                return True, 45.0, "OPEN"
             async def fake_tls(ip, port, sni, probe_timeout=None):
                 return {"version": "TLSv1.3", "alpn": "h2", "cipher": "TLS_AES_256_GCM_SHA384", "cn": None, "raw_cn": None, "sans": [], "cert_ips": ["213.176.78.149"], "issuer": "Let's Encrypt", "is_self_signed": False, "is_no_sni_stub": False, "handshake_rtt_ms": 95.0, "http_status": None, "http_server": None, "error": None}
             scanner.asn_resolver.get_network_info = fake_net_info
@@ -275,10 +316,9 @@ class TestScannerTargets(unittest.TestCase):
             scanner._probe_tls = fake_tls
 
             res = asyncio.run(scanner.scan_single_ip("213.176.78.149"))
-            self.assertTrue(res.is_from_this_subnet)
+            self.assertIsNone(res.is_from_this_subnet)
             self.assertEqual(res.subnet_match_type, "IP_CERT_MATCH")
             self.assertFalse(res.is_vpn)
-            self.assertLessEqual(res.risk.ban_risk_score, 20.0)
 
     def test_ptr_sni_fallback_discovers_hidden_domain_and_fingerprints_non_tls(self):
         import tempfile, os
@@ -293,7 +333,7 @@ class TestScannerTargets(unittest.TestCase):
             async def fake_port80_caddy(ip, port):
                 return True, 308, True, f"https://{ip}/", "Caddy", None
             async def fake_tcp_ok(ip, port):
-                return True, 40.0
+                return True, 40.0, "OPEN"
             async def fake_tls_ptr(ip, port, sni, probe_timeout=None):
                 if sni == "node.demo-host.net":
                     return {"version": "TLSv1.3", "alpn": "h2", "cipher": "TLS_AES_256_GCM_SHA384", "cn": "node.demo-host.net", "raw_cn": "node.demo-host.net", "sans": ["node.demo-host.net"], "cert_ips": [], "issuer": "Let's Encrypt", "is_self_signed": False, "is_no_sni_stub": False, "handshake_rtt_ms": 90.0, "http_status": None, "http_server": None, "error": None}
@@ -315,7 +355,7 @@ class TestScannerTargets(unittest.TestCase):
             async def fake_net_vps(ip):
                 return IPNetworkInfo(ip=ip, subnet_24="213.176.78.0/24", asn=213887, asn_org="WAIcore Ltd", country="Germany", ptr="instance1.waicore.network", is_hosting=True, hosting_risk_factor=0.85, ptr_vps_leak=True)
             async def fake_tls_err(ip, port, sni, probe_timeout=None):
-                return {"version": "SSL_ERROR", "alpn": None, "cipher": None, "cn": None, "raw_cn": None, "sans": [], "cert_ips": [], "issuer": None, "is_self_signed": False, "is_no_sni_stub": False, "handshake_rtt_ms": None, "http_status": None, "http_server": None, "error": "SSL Error"}
+                return {"version": "SSL_ERROR", "alpn": None, "cipher": None, "cn": None, "raw_cn": None, "sans": [], "cert_ips": [], "issuer": None, "is_self_signed": False, "is_no_sni_stub": False, "handshake_rtt_ms": None, "http_status": None, "http_server": None, "error": "SSL Error: TLSV1_UNRECOGNIZED_NAME"}
 
             scanner.asn_resolver.get_network_info = fake_net_vps
             scanner._probe_tls = fake_tls_err
@@ -333,7 +373,7 @@ class TestScannerTargets(unittest.TestCase):
 
             # Case 4: Port 443 closed + Port 80 open -> HTTP_ONLY
             async def fake_tcp_closed(ip, port):
-                return False, None
+                return False, None, "REFUSED"
             async def fake_port80_only(ip, port):
                 return True, 404, False, None, "nginx", "404 Not Found"
             scanner._probe_tcp_connect = fake_tcp_closed
@@ -344,6 +384,14 @@ class TestScannerTargets(unittest.TestCase):
 
 
 class TestExporter(unittest.TestCase):
+    def test_html_escapes_values_from_scan(self):
+        example = "<b>probe</b>"
+        report = ReportExporter.render_html(
+            [ScanResult(ip="192.0.2.10", port_80_open=True, discovered_domain=example)], example,
+        )
+        self.assertNotIn(example, report)
+        self.assertIn("&lt;b&gt;probe&lt;/b&gt;", report)
+
     def test_summary_generation(self):
         engine = BanRiskEngine()
         net_info = IPNetworkInfo(ip="1.1.1.1", subnet_24="1.1.1.0/24", asn=13335, asn_org="Cloudflare")
@@ -387,7 +435,7 @@ class TestSubnetVerdict(unittest.TestCase):
         )
         verdict = BanRiskEngine.evaluate_subnet_verdict([r1])
         self.assertEqual(verdict.status, "CLEAN")
-        self.assertIn("ПОДСЕТЬ ЧИСТАЯ", verdict.title)
+        self.assertEqual(verdict.title, "Расхождений не найдено")
 
     def test_doomed_subnet_verdict_with_alien_sni(self):
         # Hetzner VPS with foreign Apple SNI and closed port 80 -> Doomed ("ПИЗДА ПОДСЕТИ")
@@ -406,8 +454,8 @@ class TestSubnetVerdict(unittest.TestCase):
         )
         verdict = BanRiskEngine.evaluate_subnet_verdict([r_alien])
         self.assertEqual(verdict.status, "DOOMED")
-        self.assertIn("ПИЗДА ПОДСЕТИ", verdict.title)
-        self.assertIn("ЧУЖИМИ иностранными SNI", verdict.explanation)
+        self.assertEqual(verdict.title, "Заметные расхождения")
+        self.assertEqual(verdict.alien_sni_count, 1)
 
     def test_mixed_24_subnet_verdict_is_warning_with_balanced_risk(self):
         # 17 Reality nodes + 51 native sites + 12 panels + 100 timeouts (254 total) -> WARNING, ~40-50% risk
@@ -445,7 +493,7 @@ class TestSubnetVerdict(unittest.TestCase):
         self.assertGreaterEqual(verdict.avg_ban_risk, 35.0)
         self.assertLess(verdict.avg_ban_risk, 60.0)
 
-    def test_zero_active_tls_subnet_has_zero_ban_risk(self):
+    def test_no_tls_means_insufficient_data(self):
         net_info = IPNetworkInfo(ip="198.51.100.1", subnet_24="198.51.100.0/24", asn=213887, asn_org="WAIcore Ltd")
         results = [
             ScanResult(
@@ -456,8 +504,9 @@ class TestSubnetVerdict(unittest.TestCase):
             for i in range(133)
         ]
         verdict = BanRiskEngine.evaluate_subnet_verdict(results)
-        self.assertEqual(verdict.status, "CLEAN")
-        self.assertEqual(verdict.avg_ban_risk, 0.0)
+        self.assertEqual(verdict.status, "INSUFFICIENT_DATA")
+        self.assertIsNone(verdict.avg_ban_risk)
+        self.assertEqual(verdict.classified_host_count, 0)
 
 
 if __name__ == "__main__":

@@ -4,18 +4,21 @@ Simple, clean UI with Subnet Doom Verdict and automated SNI discovery per IP.
 """
 
 import asyncio
+import ipaddress
 import json
 import logging
 import os
 import urllib.parse
+from contextlib import aclosing
 from dataclasses import asdict
+from http import HTTPStatus
 from typing import Dict, List, Optional
 
 from reality_checker.asn_lookup import ASNResolver
 from reality_checker.config import DEFAULT_SNI_LIST, POPULAR_FOREIGN_SNIS
 from reality_checker.db import RealityDatabase
-from reality_checker.risk_engine import BanRiskEngine, SubnetVerdict
-from reality_checker.scanner import RealityScanner, ScanResult
+from reality_checker.risk_engine import BanRiskEngine
+from reality_checker.scanner import RealityScanner, ScanResult, clean_and_validate_domain
 from reality_checker.sni_matcher import SNIMatcher
 
 logger = logging.getLogger("reality_checker.web")
@@ -35,6 +38,10 @@ class WebDashboardServer:
 
         # Scan State
         self.is_scanning = False
+        self.scan_start_lock = asyncio.Lock()
+        self.scan_id = 0
+        self.scan_error = None
+        self.scan_stopping = False
         self.scan_target = ""
         self.total_hosts = 0
         self.scanned_hosts = 0
@@ -42,12 +49,14 @@ class WebDashboardServer:
 
         # Audit State (--check-fixed in browser)
         self.is_auditing = False
+        self.audit_stopping = False
         self.audit_progress = {
             "total": 0,
             "checked": 0,
             "fixed": 0,
             "cdn": 0,
             "offline": 0,
+            "inconclusive": 0,
             "same_reality": 0,
             "changed_sni": 0,
             "current_host": ""
@@ -65,40 +74,68 @@ class WebDashboardServer:
         async with server:
             await server.serve_forever()
 
-    async def handle_request(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
-        """Parse HTTP request and route to handler."""
+    async def _read_request(self, reader: asyncio.StreamReader):
+        first_line = await reader.readline()
+        if not first_line:
+            return None
+        method, path, version = first_line.decode("ascii").split()
+        if not path.startswith("/") or path.startswith("//") or version not in ("HTTP/1.0", "HTTP/1.1"):
+            raise ValueError("Неверная строка HTTP-запроса.")
+        header_size = len(first_line)
+        headers = {}
+        while True:
+            line = await reader.readline()
+            header_size += len(line)
+            if header_size > 16_384:
+                return method, path, headers, -431
+            if line == b"\r\n":
+                break
+            name, value = line.decode("iso-8859-1").split(":", 1)
+            name = name.lower()
+            if name in headers and name in {"host", "origin", "content-length", "transfer-encoding"}:
+                raise ValueError("Повторяющийся HTTP-заголовок.")
+            headers[name] = value.strip()
+
+        size = int(headers.get("content-length", "0"))
+        if size < 0 or "transfer-encoding" in headers:
+            raise ValueError("Неверный размер тела запроса.")
+        return method, path, headers, -413 if size > 65_536 else size
+
+    def _allows_host(self, authority: str, writer: asyncio.StreamWriter) -> bool:
+        if not authority or any(c in authority for c in "/@?# \\"):
+            return False
         try:
-            request_line = await reader.readline()
-            if not request_line:
-                writer.close()
+            parsed = urllib.parse.urlsplit(f"//{authority}")
+            address, port = writer.get_extra_info("sockname")[:2]
+            actual = ipaddress.ip_address(address)
+            names = {address.lower()}
+            if self.host not in ("", "0.0.0.0", "::"):
+                names.add(self.host.lower())
+            if actual.is_loopback:
+                names.update(("localhost", "127.0.0.1", "::1"))
+            return parsed.hostname in names and (parsed.port or 80) == port
+        except ValueError:
+            return False
+
+    async def handle_request(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        try:
+            request = await asyncio.wait_for(self._read_request(reader), timeout=5)
+            if request is None:
                 return
-
-            req_str = request_line.decode("utf-8", errors="ignore").strip()
-            parts = req_str.split(" ")
-            if len(parts) < 2:
-                writer.close()
+            method, full_path, headers, content_length = request
+            if content_length < 0:
+                await self._serve_json(writer, {"error": "Превышен размер HTTP-запроса."}, status=-content_length)
                 return
-
-            method, full_path = parts[0], parts[1]
-
-            # Read headers
-            headers = {}
-            content_length = 0
-            while True:
-                line = await reader.readline()
-                if not line or line == b"\r\n":
-                    break
-                header_line = line.decode("utf-8", errors="ignore").strip()
-                if ":" in header_line:
-                    k, v = header_line.split(":", 1)
-                    headers[k.strip().lower()] = v.strip()
-                    if k.strip().lower() == "content-length":
-                        content_length = int(v.strip())
-
-            # Read body
-            body = b""
-            if content_length > 0:
-                body = await reader.readexactly(content_length)
+            host = headers.get("host", "")
+            if not self._allows_host(host, writer):
+                await self._serve_json(writer, {"error": "Недопустимый заголовок Host."}, status=403)
+                return
+            origin = headers.get("origin")
+            if ((origin is not None and origin.lower() != f"http://{host.lower()}")
+                    or headers.get("sec-fetch-site") == "cross-site"):
+                await self._serve_json(writer, {"error": "Недопустимый источник запроса."}, status=403)
+                return
+            body = await asyncio.wait_for(reader.readexactly(content_length), timeout=5) if content_length else b""
 
             parsed_url = urllib.parse.urlparse(full_path)
             path = parsed_url.path
@@ -115,7 +152,7 @@ class WebDashboardServer:
             elif method == "POST" and path == "/api/stop":
                 await self._handle_stop_scan(writer)
             elif method == "GET" and path == "/api/scan/status":
-                await self._serve_scan_status(writer)
+                await self._serve_scan_status(writer, query_params)
             elif method == "GET" and path == "/api/export/json":
                 await self._handle_export_json(writer)
             elif method == "GET" and path == "/api/export/csv":
@@ -137,10 +174,17 @@ class WebDashboardServer:
             elif method == "POST" and path == "/api/db/purge":
                 await self._handle_db_purge(writer)
             else:
-                await self._serve_404(writer)
+                await self._serve_json(writer, {"error": "Маршрут не найден."}, status=404)
 
-        except Exception as e:
-            logger.error(f"Error handling request: {e}", exc_info=True)
+        except asyncio.TimeoutError:
+            await self._serve_json(writer, {"error": "Время ожидания запроса истекло."}, status=408)
+        except (ValueError, asyncio.IncompleteReadError):
+            await self._serve_json(writer, {"error": "Некорректный запрос."}, status=400)
+        except (ConnectionError, OSError):
+            pass
+        except Exception:
+            logger.exception("Ошибка обработки запроса")
+            await self._serve_json(writer, {"error": "Внутренняя ошибка."}, status=500)
         finally:
             try:
                 writer.close()
@@ -151,23 +195,11 @@ class WebDashboardServer:
     async def _serve_json(self, writer: asyncio.StreamWriter, data: dict, status: int = 200):
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
         resp = (
-            f"HTTP/1.1 {status} OK\r\n"
+            f"HTTP/1.1 {status} {HTTPStatus(status).phrase}\r\n"
             f"Content-Type: application/json; charset=utf-8\r\n"
             f"Content-Length: {len(body)}\r\n"
-            f"Access-Control-Allow-Origin: *\r\n"
             f"Connection: close\r\n\r\n"
         ).encode("ascii") + body
-        writer.write(resp)
-        await writer.drain()
-
-    async def _serve_404(self, writer: asyncio.StreamWriter):
-        body = b'{"error": "Not Found"}'
-        resp = (
-            b"HTTP/1.1 404 Not Found\r\n"
-            b"Content-Type: application/json\r\n"
-            b"Content-Length: 22\r\n"
-            b"Connection: close\r\n\r\n" + body
-        )
         writer.write(resp)
         await writer.drain()
 
@@ -192,71 +224,88 @@ class WebDashboardServer:
         await self._serve_json(writer, data)
 
     async def _handle_start_scan(self, writer: asyncio.StreamWriter, body: bytes):
-        if self.is_scanning:
-            await self._serve_json(writer, {"error": "Сканирование уже выполняется"}, status=409)
+        if self.is_scanning or self.scan_start_lock.locked():
+            await self._serve_json(writer, {"error": "Сканирование уже выполняется."}, status=409)
             return
 
         try:
-            req_data = json.loads(body.decode("utf-8"))
-        except Exception:
-            await self._serve_json(writer, {"error": "Некорректный JSON"}, status=400)
+            request = json.loads(body)
+            if not isinstance(request, dict):
+                raise ValueError("Ожидается JSON-объект.")
+            target = request.get("target", "")
+            concurrency = request.get("concurrency", 64)
+            timeout = request.get("timeout", 3.5)
+            sni = request.get("sni") or None
+            if sni == "auto":
+                sni = None
+            if sni is not None and (not isinstance(sni, str) or clean_and_validate_domain(sni) != sni.lower().rstrip(".")):
+                raise ValueError("Укажите корректное доменное имя для SNI.")
+            if not isinstance(target, str) or not 1 <= len(target.strip()) <= 253:
+                raise ValueError("Укажите IP, CIDR, домен или ASN.")
+            target = target.strip()
+            RealityScanner.validate_scan_settings(concurrency, timeout)
+        except (UnicodeError, ValueError) as exc:
+            await self._serve_json(writer, {"error": str(exc)}, status=400)
             return
 
-        target = req_data.get("target", "").strip()
-        concurrency = int(req_data.get("concurrency", 64))
-        timeout = float(req_data.get("timeout", 3.5))
+        async with self.scan_start_lock:
+            targets = await asyncio.to_thread(RealityScanner.expand_targets, target)
+            if not targets:
+                await self._serve_json(writer, {"error": "Цель неверна или превышен лимит адресов."}, status=400)
+                return
+            scanner = RealityScanner(
+                concurrency=concurrency, timeout=timeout, asn_resolver=self.asn_resolver,
+                risk_engine=self.risk_engine, db=self.db,
+            )
+            self.scan_id += 1
+            self.scan_error = None
+            self.scan_stopping = False
+            self.scan_target = target
+            self.total_hosts = len(targets)
+            self.scanned_hosts = 0
+            self.results = []
+            self.is_scanning = True
+            self.active_scan_task = asyncio.create_task(self._run_scan(scanner, targets, sni))
+        await self._serve_json(writer, {"status": "started", "scan_id": self.scan_id, "total_targets": len(targets)})
 
-        targets = RealityScanner.expand_targets(target)
-        if not targets:
-            await self._serve_json(writer, {"error": f"Неверно указана цель: {target}"}, status=400)
-            return
-
-        self.is_scanning = True
-        self.scan_target = target
-        self.total_hosts = len(targets)
-        self.scanned_hosts = 0
-        self.results = []
-
-        scanner = RealityScanner(
-            concurrency=concurrency,
-            timeout=timeout,
-            asn_resolver=self.asn_resolver,
-            risk_engine=self.risk_engine,
-        )
-
-        async def run_scan_worker():
-            try:
-                # Automatically probe each IP without imposing any preset SNI
-                async for res in scanner.scan_subnet_generator(targets, sni=None):
-                    self.results.append(res)
+    async def _run_scan(self, scanner: RealityScanner, targets: List[str], sni: Optional[str]):
+        try:
+            async with aclosing(scanner.scan_subnet_generator(targets, sni=sni)) as stream:
+                async for result in stream:
+                    self.results.append(result)
                     self.scanned_hosts += 1
-            except asyncio.CancelledError:
-                logger.info("Scan task cancelled")
-            finally:
-                self.is_scanning = False
-
-        self.active_scan_task = asyncio.create_task(run_scan_worker())
-        await self._serve_json(writer, {"status": "started", "total_targets": len(targets)})
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            self.scan_error = "Сканирование прервано из-за ошибки. Доступны частичные результаты."
+            logger.exception("Ошибка сканирования")
+        finally:
+            self.is_scanning = False
 
     async def _handle_stop_scan(self, writer: asyncio.StreamWriter):
-        if self.active_scan_task and not self.active_scan_task.done():
-            self.active_scan_task.cancel()
-            self.is_scanning = False
+        task = self.active_scan_task
+        if task and not task.done():
+            if not self.scan_stopping:
+                self.scan_stopping = True
+                task.cancel()
+            await asyncio.gather(asyncio.shield(task), return_exceptions=True)
+            if self.active_scan_task is task:
+                self.is_scanning = False
             await self._serve_json(writer, {"status": "stopped"})
         else:
             await self._serve_json(writer, {"status": "not_running"})
 
-    async def _serve_scan_status(self, writer: asyncio.StreamWriter):
-        active_tls = sum(1 for r in self.results if r.port_443_open and r.tls_version)
-        silent_tcp = sum(1 for r in self.results if r.port_443_open and not r.tls_version)
-        native_count = sum(1 for r in self.results if r.is_from_this_subnet is True and r.port_443_open)
-        alien_count = sum(1 for r in self.results if r.is_from_this_subnet is False and r.port_443_open)
-        # Subnet Verdict: Is the subnet doomed or clean?
-        verdict = BanRiskEngine.evaluate_subnet_verdict(self.results)
-        avg_risk = verdict.avg_ban_risk
+    async def _serve_scan_status(self, writer: asyncio.StreamWriter, query_params: dict):
+        offset = int(query_params.get("offset", [0])[0])
+        limit = int(query_params.get("limit", [250])[0])
+        if offset < 0 or not 1 <= limit <= 500:
+            await self._serve_json(writer, {"error": "Некорректный диапазон результатов."}, status=400)
+            return
+        verdict = self.risk_engine.evaluate_subnet_verdict(self.results)
+        offset = min(offset, len(self.results))
 
         serialized_results = []
-        for r in self.results:
+        for r in self.results[offset:offset + limit]:
             factors_serialized = [
                 {
                     "name": f.factor_name,
@@ -270,11 +319,14 @@ class WebDashboardServer:
 
             serialized_results.append({
                 "ip": r.ip,
+                "port": r.port,
+                "tcp_443_status": r.tcp_443_status,
                 "sent_sni": r.sent_sni,
                 "discovered_domain": r.discovered_domain,
                 "all_domains": r.all_domains,
                 "resolved_ips": r.resolved_ips,
                 "is_from_this_subnet": r.is_from_this_subnet,
+                "is_cdn": r.is_cdn,
                 "subnet_match_type": r.subnet_match_type,
                 "subnet_match_details": r.subnet_match_details,
                 "port_443_open": r.port_443_open,
@@ -296,9 +348,10 @@ class WebDashboardServer:
                 "asn_org": r.network_info.asn_org if r.network_info else "",
                 "country": r.network_info.country if r.network_info else "",
                 "ptr": r.network_info.ptr if r.network_info else None,
-                "ban_risk_score": r.risk.ban_risk_score if r.risk else 0.0,
-                "ban_risk_level": r.risk.ban_risk_level if r.risk else "LOW",
-                "reality_probability": r.risk.vless_reality_probability if r.risk else 0.0,
+                "ban_risk_score": r.risk.ban_risk_score if r.risk else None,
+                "ban_risk_level": r.risk.ban_risk_level if r.risk else "UNKNOWN",
+                "reality_score": r.risk.vless_reality_probability if r.risk else None,
+                "reality_probability": r.risk.vless_reality_probability if r.risk else None,
                 "is_candidate": r.risk.is_reality_candidate if r.risk else False,
                 "recommendations": r.risk.recommendations if r.risk else [],
                 "factors": factors_serialized,
@@ -307,12 +360,18 @@ class WebDashboardServer:
         data = {
             "is_scanning": self.is_scanning,
             "target": self.scan_target,
+            "scan_id": self.scan_id,
+            "error": self.scan_error,
             "total_hosts": self.total_hosts,
             "scanned_hosts": self.scanned_hosts,
-            "active_https_hosts": active_tls,
-            "native_subnet_sites": native_count,
-            "alien_foreign_sites": alien_count,
-            "avg_ban_risk": avg_risk,
+            "active_https_hosts": verdict.active_https_count,
+            "native_subnet_sites": verdict.native_sni_count,
+            "alien_foreign_sites": verdict.alien_sni_count,
+            "cdn_hosts": sum(r.is_cdn for r in self.results),
+            "avg_ban_risk": verdict.avg_ban_risk,
+            "score_unit": "points_out_of_100",
+            "next_offset": offset + len(serialized_results),
+            "has_more": offset + len(serialized_results) < len(self.results),
             "subnet_verdict": asdict(verdict),
             "results": serialized_results,
         }
@@ -335,14 +394,14 @@ class WebDashboardServer:
         import io
         import csv
         output = io.StringIO()
-        fieldnames = ["IP", "Discovered_SNI", "Is_From_This_Subnet", "Subnet_Match_Details", "Port_443", "Port_80", "TLS_Version", "ALPN", "ASN", "ASN_Org", "Country", "Ban_Risk_Score", "Ban_Risk_Level", "Reality_Probability"]
+        fieldnames = ["IP", "Discovered_SNI", "Is_From_This_Subnet", "Subnet_Match_Details", "Port_443", "Port_80", "TLS_Version", "ALPN", "ASN", "ASN_Org", "Country", "Ban_Risk_Score", "Ban_Risk_Level", "Reality_Score"]
         csv_writer = csv.DictWriter(output, fieldnames=fieldnames)
         csv_writer.writeheader()
         for r in self.results:
             csv_writer.writerow({
                 "IP": r.ip,
                 "Discovered_SNI": r.discovered_domain,
-                "Is_From_This_Subnet": "ДА (Родной)" if r.is_from_this_subnet is True else ("НЕТ (Чужой сайт)" if r.is_from_this_subnet is False else "— (Нет TLS)"),
+                "Is_From_This_Subnet": "Адрес есть в DNS" if r.is_from_this_subnet is True else ("Расхождение DNS" if r.is_from_this_subnet is False else "Не определено"),
                 "Subnet_Match_Details": r.subnet_match_details,
                 "Port_443": r.port_443_open,
                 "Port_80": r.port_80_open,
@@ -351,9 +410,9 @@ class WebDashboardServer:
                 "ASN": r.network_info.asn if r.network_info else "",
                 "ASN_Org": r.network_info.asn_org if r.network_info else "",
                 "Country": r.network_info.country if r.network_info else "",
-                "Ban_Risk_Score": f"{r.risk.ban_risk_score}%" if r.risk else "0%",
-                "Ban_Risk_Level": r.risk.ban_risk_level if r.risk else "LOW",
-                "Reality_Probability": f"{r.risk.vless_reality_probability}%" if r.risk else "0%",
+                "Ban_Risk_Score": r.risk.ban_risk_score if r.risk else None,
+                "Ban_Risk_Level": r.risk.ban_risk_level if r.risk else "UNKNOWN",
+                "Reality_Score": r.risk.vless_reality_probability if r.risk else None,
             })
         body = output.getvalue().encode("utf-8")
         resp = (
@@ -367,17 +426,7 @@ class WebDashboardServer:
 
     async def _handle_export_html(self, writer: asyncio.StreamWriter):
         from reality_checker.exporter import ReportExporter
-        temp_file = "temp_web_report.html"
-        try:
-            ReportExporter.to_html(self.results, temp_file, target_name=self.scan_target or "Subnet Scan")
-            with open(temp_file, "rb") as f:
-                body = f.read()
-            try:
-                os.remove(temp_file)
-            except Exception:
-                pass
-        except Exception as e:
-            body = f"<html><body><h1>Export Error</h1><p>{e}</p></body></html>".encode("utf-8")
+        body = ReportExporter.render_html(self.results, self.scan_target or "Аудит подсети").encode("utf-8")
 
         resp = (
             f"HTTP/1.1 200 OK\r\n"
@@ -406,11 +455,11 @@ class WebDashboardServer:
 
     async def _handle_db_servers(self, writer: asyncio.StreamWriter, query_params: dict):
         try:
-            page = int(query_params.get("page", [1])[0])
+            page = min(1_000_000, max(1, int(query_params.get("page", [1])[0])))
         except Exception:
             page = 1
         try:
-            limit = int(query_params.get("limit", [50])[0])
+            limit = min(100, max(1, int(query_params.get("limit", [50])[0])))
         except Exception:
             limit = 50
         search = query_params.get("search", [""])[0]
@@ -433,12 +482,14 @@ class WebDashboardServer:
             return
 
         self.is_auditing = True
+        self.audit_stopping = False
         self.audit_progress = {
             "total": len(rows),
             "checked": 0,
             "fixed": 0,
             "cdn": 0,
             "offline": 0,
+            "inconclusive": 0,
             "same_reality": 0,
             "changed_sni": 0,
             "current_host": ""
@@ -460,29 +511,29 @@ class WebDashboardServer:
                         if not self.is_auditing:
                             return
                         self.audit_progress["current_host"] = f"{ip}:{port}"
-                        res = await scanner.scan_single_ip(ip, sni=None, https_port=port)
+                        res = await scanner.scan_single_ip(ip, sni=clean_and_validate_domain(old_dom), https_port=port)
                         self.audit_progress["checked"] += 1
 
-                        if not res.port_443_open or not res.tls_version:
-                            self.audit_progress["offline"] += 1
-                            self.db.update_host_audit_status(ip, port, old_dom, "OFFLINE", is_active=False)
-                            self.audit_events.append({"ip": ip, "port": port, "type": "OFFLINE", "desc": "Порт закрыт / оффлайн"})
-                        elif res.is_cdn:
-                            self.audit_progress["cdn"] += 1
-                            self.db.update_host_audit_status(ip, port, old_dom, "CDN_NODE", is_active=False)
-                            self.audit_events.append({"ip": ip, "port": port, "type": "CDN", "desc": f"Легитимный CDN ({res.discovered_domain})"})
-                        elif res.is_from_this_subnet or not res.is_vpn:
-                            self.audit_progress["fixed"] += 1
-                            self.db.update_host_audit_status(ip, port, old_dom, "FIXED_LEGIT", is_active=False)
-                            self.audit_events.append({"ip": ip, "port": port, "type": "FIXED", "desc": f"Исправился ({res.discovered_domain})"})
-                        elif res.discovered_domain == old_dom:
-                            self.audit_progress["same_reality"] += 1
-                            self.db.update_host_audit_status(ip, port, old_dom, "REALITY_ACTIVE", is_active=True, hits_inc=1)
-                            self.audit_events.append({"ip": ip, "port": port, "type": "REALITY", "desc": f"Всё ещё Reality ({old_dom})"})
+                        hits = 0
+                        if res.tcp_443_status == "REFUSED":
+                            key, status = "offline", "OFFLINE"
+                            description = "TCP-соединение отклонено."
+                        elif res.cert_matches_sni and res.subnet_match_type == "DIRECT_MATCH":
+                            key, status = ("cdn", "CDN_NODE") if res.is_cdn else ("fixed", "FIXED_LEGIT")
+                            description = "Проверяемый адрес появился в DNS домена."
+                        elif res.cert_matches_sni and res.risk and res.risk.is_reality_candidate:
+                            key, status = "same_reality", "REALITY_CANDIDATE"
+                            description = "Расхождение с DNS наблюдается повторно."
+                            hits = 1
                         else:
-                            self.audit_progress["changed_sni"] += 1
-                            self.db.update_host_audit_status(ip, port, old_dom, "CHANGED_SNI", is_active=True)
-                            self.audit_events.append({"ip": ip, "port": port, "type": "CHANGED", "desc": f"Сменил SNI на {res.discovered_domain}"})
+                            key, status = "inconclusive", "INCONCLUSIVE"
+                            description = "Недостаточно данных. Предыдущий статус сохранён."
+
+                        self.db.update_host_audit_status(
+                            ip, port, old_dom, status, is_active=status == "REALITY_CANDIDATE", hits_inc=hits,
+                        )
+                        self.audit_progress[key] += 1
+                        self.audit_events.append({"ip": ip, "port": port, "type": status, "desc": description})
 
                         if len(self.audit_events) > 60:
                             self.audit_events = self.audit_events[-60:]
@@ -493,8 +544,8 @@ class WebDashboardServer:
                     chunk_rows = rows[chunk_start:chunk_start + 200]
                     chunk_tasks = [asyncio.create_task(audit_worker(r)) for r in chunk_rows]
                     try:
-                        await asyncio.gather(*chunk_tasks, return_exceptions=True)
-                    except asyncio.CancelledError:
+                        await asyncio.gather(*chunk_tasks)
+                    except BaseException:
                         for t in chunk_tasks:
                             if not t.done():
                                 t.cancel()
@@ -511,9 +562,14 @@ class WebDashboardServer:
         await self._serve_json(writer, {"status": "audit_started", "total": len(rows)})
 
     async def _handle_db_audit_stop(self, writer: asyncio.StreamWriter):
-        self.is_auditing = False
-        if self.active_audit_task and not self.active_audit_task.done():
-            self.active_audit_task.cancel()
+        task = self.active_audit_task
+        if task and not task.done():
+            if not self.audit_stopping:
+                self.audit_stopping = True
+                task.cancel()
+            await asyncio.gather(asyncio.shield(task), return_exceptions=True)
+            if self.active_audit_task is task:
+                self.is_auditing = False
         await self._serve_json(writer, {"status": "audit_stopped"})
 
     async def _handle_db_audit_status(self, writer: asyncio.StreamWriter):

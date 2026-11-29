@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>RealityChecker v3.1 — Аудит подсетей VLESS-Reality & ASN Сканер</title>
+    <title>RealityChecker v3.2 — Аудит подсетей VLESS-Reality & ASN Сканер</title>
     <style>
         :root {
             --bg: #090d16;
@@ -131,12 +131,13 @@
         .audit-feed { max-height: 360px; overflow-y: auto; background: #090d16; border: 1px solid var(--border); border-radius: 8px; padding: 12px; font-family: monospace; font-size: 12px; }
         .audit-line { padding: 4px 6px; border-radius: 4px; margin-bottom: 4px; display: flex; justify-content: space-between; }
         .audit-line.OFFLINE { color: #94a3b8; }
-        .audit-line.CDN { color: #60a5fa; }
-        .audit-line.FIXED { color: #4ade80; background: rgba(34, 197, 94, 0.08); }
-        .audit-line.REALITY { color: #f87171; background: rgba(239, 68, 68, 0.08); font-weight: bold; }
+        .audit-line.CDN_NODE { color: #60a5fa; }
+        .audit-line.FIXED_LEGIT { color: #4ade80; background: rgba(34, 197, 94, 0.08); }
+        .audit-line.REALITY_CANDIDATE { color: #f87171; background: rgba(239, 68, 68, 0.08); font-weight: bold; }
         .audit-line.CHANGED { color: #fbbf24; }
 
         /* Pagination */
+        .pagination[hidden] { display: none; }
         .pagination { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-top: 1px solid var(--border); font-size: 13px; color: var(--text-sub); }
         .page-btns { display: flex; gap: 6px; }
         .page-btn { background: #090d16; border: 1px solid var(--border); color: var(--text-main); padding: 5px 12px; border-radius: 6px; cursor: pointer; font-size: 12px; }
@@ -151,22 +152,22 @@
             <div class="brand">
                 <div class="brand-icon">⚡</div>
                 <div class="brand-title">
-                    <h1>RealityChecker <span class="ver">v3.1</span></h1>
-                    <p>Асинхронный аудит подсетей и ASN на VLESS-Reality маскировку и шанс бана ТСПУ</p>
+                    <h1>RealityChecker <span class="ver">v3.2</span></h1>
+                    <p>Проверка TLS, сертификатов и DNS в подсетях</p>
                 </div>
             </div>
             <div class="header-actions">
                 <a href="/api/export/html" class="btn-action" target="_blank">📄 Интерактивный HTML</a>
                 <a href="/api/export/csv" class="btn-action">📊 Скачать CSV</a>
                 <a href="/api/export/json" class="btn-action">📦 JSON</a>
-                <a href="/api/export/txt" class="btn-action">📜 Reality Nodes (.txt)</a>
+                <a href="/api/export/txt" class="btn-action">📜 Наблюдения (.txt)</a>
             </div>
         </header>
 
         <!-- Navigation Tabs -->
         <div class="nav-tabs">
             <button class="tab-btn active" onclick="switchTab('scanTab', this)">🎯 Сканирование подсети</button>
-            <button class="tab-btn" onclick="switchTab('dbTab', this)">🗄️ База Reality серверов <span class="badge-count" id="navDbCount">...</span></button>
+            <button class="tab-btn" onclick="switchTab('dbTab', this)">🗄️ База наблюдений <span class="badge-count" id="navDbCount">...</span></button>
             <button class="tab-btn" onclick="switchTab('auditTab', this)">🔍 Аудит базы (--check-fixed)</button>
         </div>
 
@@ -186,7 +187,7 @@
                     </div>
                     <div class="input-group">
                         <label>Потоки (Concurrency):</label>
-                        <input type="number" id="concurrencyInput" class="input-field" value="128" min="1" max="1000">
+                        <input type="number" id="concurrencyInput" class="input-field" value="128" min="1" max="256">
                     </div>
                     <button id="scanBtn" class="btn-scan" onclick="toggleScan()">
                         <span id="scanIcon">▶</span> <span id="scanText">Запустить аудит</span>
@@ -224,7 +225,7 @@
                     <div class="hint" id="statTotalHint">Всего целей: 0</div>
                 </div>
                 <div class="stat-card">
-                    <div class="label">Обнаружено REALITY / VPN</div>
+                    <div class="label">Расхождения DNS</div>
                     <div class="val mono" id="statVpn" style="color: var(--red);">0</div>
                     <div class="hint">Сохраняются в SQLite базу</div>
                 </div>
@@ -234,8 +235,8 @@
                     <div class="hint">Cloudflare, Akamai, Fastly, AWS</div>
                 </div>
                 <div class="stat-card">
-                    <div class="label">Средний шанс бана подсети</div>
-                    <div class="val mono" id="statRisk" style="color: var(--green);">0%</div>
+                    <div class="label">Балл эвристики по подсети</div>
+                    <div class="val mono" id="statRisk" style="color: var(--text-sub);">—</div>
                     <div class="hint">По критериям ТСПУ РКН</div>
                 </div>
             </div>
@@ -244,12 +245,12 @@
             <div class="filter-row">
                 <div class="pill-filters">
                     <button class="pill-btn active" onclick="setScanFilter('ALL', this)">Все хосты</button>
-                    <button class="pill-btn" onclick="setScanFilter('VPN', this)" style="color:#f87171;">⚡ Только Reality / VPN</button>
+                    <button class="pill-btn" onclick="setScanFilter('VPN', this)" style="color:#f87171;">⚡ Расхождения DNS</button>
                     <button class="pill-btn" onclick="setScanFilter('CDN', this)" style="color:#60a5fa;">🌐 CDN узлы</button>
-                    <button class="pill-btn" onclick="setScanFilter('LEGIT', this)" style="color:#4ade80;">✓ Родные сайты</button>
+                    <button class="pill-btn" onclick="setScanFilter('LEGIT', this)" style="color:#4ade80;">✓ Адрес есть в DNS</button>
                     <button class="pill-btn" onclick="setScanFilter('ACTIVE', this)">Открыт 443</button>
                 </div>
-                <input type="text" id="scanSearchInput" class="input-field" style="width: 250px; padding: 6px 12px; font-size: 12px;" placeholder="🔍 Поиск по IP, SNI, ASN..." onkeyup="renderScanTable()">
+                <input type="text" id="scanSearchInput" class="input-field" style="width: 250px; padding: 6px 12px; font-size: 12px;" placeholder="🔍 Поиск по IP, SNI, ASN..." oninput="scanPage = 0; renderScanTable()">
             </div>
 
             <!-- Scanner Results Table -->
@@ -258,9 +259,9 @@
                     <thead>
                         <tr>
                             <th style="width: 140px;">IP : Порт</th>
-                            <th style="width: 260px;">Обнаруженный SNI / Сайт</th>
+                            <th style="width: 260px;">Имя в сертификате / HTTP</th>
                             <th style="width: 180px;">Принадлежность к сети</th>
-                            <th style="width: 110px;">Шанс бана</th>
+                            <th style="width: 110px;">Балл эвристики</th>
                             <th style="width: 130px;">TLS & Порты</th>
                             <th style="width: 160px;">Провайдер</th>
                             <th>Результат проверки</th>
@@ -275,6 +276,11 @@
                     </tbody>
                 </table>
             </div>
+            <div class="pagination" id="scanPagination" hidden>
+                <button class="btn-action" id="scanPrev" onclick="moveScanPage(-1)">Назад</button>
+                <span id="scanPageInfo"></span>
+                <button class="btn-action" id="scanNext" onclick="moveScanPage(1)">Далее</button>
+            </div>
         </div>
 
         <!-- ========================================== -->
@@ -284,7 +290,7 @@
             <div class="panel">
                 <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
                     <div>
-                        <h3 style="font-size: 16px; font-weight: 800;">Глобальная база Reality / VPN серверов</h3>
+                        <h3 style="font-size: 16px; font-weight: 800;">Сохранённые наблюдения</h3>
                         <p style="font-size: 12px; color: var(--text-sub);">В базе хранятся проверенные хосты с историей повторных обнаружений (Hits) и статусом актуальности.</p>
                     </div>
                     <div style="display: flex; gap: 8px;">
@@ -303,11 +309,11 @@
                         <div class="val mono" id="dbTotalHosts" style="color: var(--accent);">...</div>
                     </div>
                     <div class="stat-card">
-                        <div class="label">Активных Reality</div>
+                        <div class="label">Актуальных наблюдений</div>
                         <div class="val mono" id="dbActiveHosts" style="color: var(--green);">...</div>
                     </div>
                     <div class="stat-card">
-                        <div class="label">Исправились / Свой сайт</div>
+                        <div class="label">Адрес появился в DNS</div>
                         <div class="val mono" id="dbFixedHosts" style="color: var(--purple);">...</div>
                     </div>
                 </div>
@@ -318,10 +324,10 @@
                     <button class="pill-btn active" onclick="setDbFilter('ALL', this)">Все серверы</button>
                     <button class="pill-btn" onclick="setDbFilter('ACTIVE', this)" style="color:#4ade80;">● Только активные</button>
                     <button class="pill-btn" onclick="setDbFilter('OFFLINE', this)">○ Выключенные / Offline</button>
-                    <button class="pill-btn" onclick="setDbFilter('FIXED', this)">🟢 Исправившиеся</button>
+                    <button class="pill-btn" onclick="setDbFilter('FIXED', this)">🟢 Адрес есть в DNS</button>
                     <button class="pill-btn" onclick="setDbFilter('CDN', this)">🌐 Снятые как CDN</button>
                 </div>
-                <input type="text" id="dbSearchInput" class="input-field" style="width: 260px; padding: 6px 12px; font-size: 12px;" placeholder="🔍 Поиск IP, маскировки SNI, DNS..." onkeyup="debounceDbSearch()">
+                <input type="text" id="dbSearchInput" class="input-field" style="width: 260px; padding: 6px 12px; font-size: 12px;" placeholder="🔍 Поиск по IP, домену, DNS..." onkeyup="debounceDbSearch()">
             </div>
 
             <div class="table-wrap">
@@ -329,7 +335,7 @@
                     <thead>
                         <tr>
                             <th style="width: 160px;">IP : Порт</th>
-                            <th style="width: 260px;">Маскировка под SNI</th>
+                            <th style="width: 260px;">Наблюдавшийся домен</th>
                             <th style="width: 110px;">TLS</th>
                             <th style="width: 90px;">Hits</th>
                             <th style="width: 140px;">Статус</th>
@@ -358,8 +364,8 @@
             <div class="panel">
                 <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
                     <div>
-                        <h3 style="font-size: 16px; font-weight: 800;">Аудит базы Reality: Кто исправился / Кто выключился</h3>
-                        <p style="font-size: 12px; color: var(--text-sub);">Флаг --check-fixed в реальном времени. Перепроверяет все сохраненные хосты и выявляет тех, кто поставил свой сайт, выключился или сменил SNI.</p>
+                        <h3 style="font-size: 16px; font-weight: 800;">Повторная проверка наблюдений</h3>
+                        <p style="font-size: 12px; color: var(--text-sub);">Повторно проверяет сохранённые адреса с наблюдавшимся доменом.</p>
                     </div>
                     <button id="auditBtn" class="btn-scan" onclick="startAudit()">
                         <span>🔍</span> <span>Запустить аудит базы</span>
@@ -372,7 +378,7 @@
                         <div class="val mono" id="auditChecked">0 / 0</div>
                     </div>
                     <div class="stat-card">
-                        <div class="label">🟢 Исправились (Свой сайт)</div>
+                        <div class="label">🟢 Адрес появился в DNS</div>
                         <div class="val mono" id="auditFixed" style="color: var(--green);">0</div>
                     </div>
                     <div class="stat-card">
@@ -380,8 +386,12 @@
                         <div class="val mono" id="auditCdn" style="color: var(--blue);">0</div>
                     </div>
                     <div class="stat-card">
-                        <div class="label">🔴 Всё ещё Reality</div>
+                        <div class="label">🔴 Повторное расхождение</div>
                         <div class="val mono" id="auditSame" style="color: var(--red);">0</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="label">Недостаточно данных</div>
+                        <div class="val mono" id="auditUnknown">0</div>
                     </div>
                 </div>
             </div>
@@ -414,7 +424,7 @@
                         <div class="v mono" id="mSentSni">—</div>
                     </div>
                     <div class="detail-item">
-                        <div class="lbl">Полученный в сертификате SNI / Домен:</div>
+                        <div class="lbl">Наблюдавшееся имя:</div>
                         <div class="v mono" id="mDiscoveredDomain" style="color: var(--accent);">—</div>
                     </div>
                     <div class="detail-item">
@@ -473,8 +483,8 @@
                 <h4>Оценка риска блокировки ТСПУ РКН</h4>
                 <div class="detail-box">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                        <div><strong>Шанс бана подсети:</strong> <span id="mRiskScore" style="font-size: 16px; font-weight: 800;">—</span></div>
-                        <div><strong>Reality вероятность:</strong> <span id="mRealityProb" style="font-weight: 800; color: var(--red);">—</span></div>
+                        <div><strong>Балл эвристики:</strong> <span id="mRiskScore" style="font-size: 16px; font-weight: 800;">—</span></div>
+                        <div><strong>Признаки Reality:</strong> <span id="mRealityProb" style="font-weight: 800; color: var(--red);">—</span></div>
                     </div>
                     <div id="mRecommendations" style="font-size: 12px; color: var(--text-sub); line-height: 1.4;"></div>
                 </div>
@@ -486,6 +496,9 @@
         let isScanning = false;
         let pollTimer = null;
         let scanResults = [];
+        let scanId = 0;
+        let scanPage = 0;
+        const scanPageSize = 100;
         let scanFilter = 'ALL';
 
         // DB State
@@ -521,40 +534,38 @@
         // SCANNER CONTROLLER
         // ==========================================
         async function toggleScan() {
-            if (isScanning) {
-                await fetch('/api/stop', { method: 'POST' });
-                isScanning = false;
-                setScanBtnState(false);
-                clearInterval(pollTimer);
-                return;
+            const button = document.getElementById('scanBtn');
+            button.disabled = true;
+            try {
+                if (isScanning) {
+                    const response = await fetch('/api/stop', { method: 'POST' });
+                    if (!response.ok) throw new Error('Не удалось остановить проверку.');
+                    return;
+                }
+                const target = document.getElementById('targetInput').value.trim();
+                const concurrency = Number(document.getElementById('concurrencyInput').value);
+                const response = await fetch('/api/scan', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ target, concurrency, timeout: 3.0 })
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || 'Не удалось запустить проверку.');
+                clearTimeout(pollTimer);
+                scanId = data.scan_id;
+                scanResults = [];
+                scanPage = 0;
+                renderScanTable();
+                isScanning = true;
+                setScanBtnState(true);
+                document.getElementById('verdictBanner').style.display = 'none';
+                document.getElementById('progressBox').style.display = 'block';
+                pollScanStatus(scanId);
+            } catch (error) {
+                alert(error.message);
+            } finally {
+                button.disabled = false;
             }
-
-            const target = document.getElementById('targetInput').value.trim();
-            if (!target) {
-                alert('Пожалуйста, введите IP, CIDR подсеть или номер ASN');
-                return;
-            }
-
-            const concurrency = parseInt(document.getElementById('concurrencyInput').value) || 128;
-
-            const res = await fetch('/api/scan', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ target, concurrency, timeout: 3.0 })
-            });
-
-            if (!res.ok) {
-                const err = await res.json();
-                alert('Ошибка: ' + (err.error || 'Не удалось запустить сканирование'));
-                return;
-            }
-
-            isScanning = true;
-            setScanBtnState(true);
-            document.getElementById('progressBox').style.display = 'block';
-
-            pollTimer = setInterval(pollScanStatus, 600);
-            pollScanStatus();
         }
 
         function setScanBtnState(running) {
@@ -572,167 +583,159 @@
             }
         }
 
-        async function pollScanStatus() {
+        function scoreLabel(score) {
+            return score == null ? '—' : `${score} / 100`;
+        }
+
+        async function pollScanStatus(id) {
+            let nextDelay = 600;
             try {
-                const res = await fetch('/api/scan/status');
-                const data = await res.json();
-
-                document.getElementById('statScanned').innerText = `${data.scanned_hosts}`;
-                document.getElementById('statTotalHint').innerText = `Всего целей: ${data.total_hosts}`;
-                document.getElementById('statVpn').innerText = data.alien_foreign_sites || 0;
-                document.getElementById('statCdn').innerText = data.results.filter(r => r.subnet_match_type === 'CDN_EDGE_NODE').length;
-
-                const riskVal = document.getElementById('statRisk');
-                riskVal.innerText = `${data.avg_ban_risk}%`;
-                if (data.avg_ban_risk >= 60) riskVal.style.color = 'var(--red)';
-                else if (data.avg_ban_risk >= 30) riskVal.style.color = 'var(--yellow)';
-                else riskVal.style.color = 'var(--green)';
-
-                // Subnet Verdict Banner
-                if (data.subnet_verdict && data.scanned_hosts > 0) {
-                    const banner = document.getElementById('verdictBanner');
-                    banner.style.display = 'block';
-                    banner.style.borderColor = data.subnet_verdict.badge_color;
-                    banner.style.backgroundColor = data.subnet_verdict.status === 'DOOMED' 
-                        ? 'rgba(239, 68, 68, 0.12)' 
-                        : (data.subnet_verdict.status === 'WARNING' ? 'rgba(245, 158, 11, 0.12)' : 'rgba(34, 197, 94, 0.12)');
-
-                    const vTitle = document.getElementById('verdictTitle');
-                    vTitle.innerText = data.subnet_verdict.title;
-                    vTitle.style.color = data.subnet_verdict.badge_color;
-                    document.getElementById('verdictText').innerText = data.subnet_verdict.explanation;
+                const response = await fetch(`/api/scan/status?offset=${scanResults.length}&limit=500`);
+                if (!response.ok) throw new Error('Не удалось получить результаты.');
+                const data = await response.json();
+                if (id !== scanId) return;
+                if (data.scan_id !== id) {
+                    isScanning = false;
+                    setScanBtnState(false);
+                    document.getElementById('progressText').textContent = 'Запущена другая проверка.';
+                    return;
                 }
 
-                const pct = data.total_hosts > 0 ? Math.round((data.scanned_hosts / data.total_hosts) * 100) : 0;
-                document.getElementById('progressBar').style.width = pct + '%';
-                document.getElementById('progressPercent').innerText = pct + '%';
-                document.getElementById('progressText').innerText = `Проверено ${data.scanned_hosts} из ${data.total_hosts} хостов...`;
+                document.getElementById('statScanned').textContent = data.scanned_hosts;
+                document.getElementById('statTotalHint').textContent = `Всего целей: ${data.total_hosts}`;
+                document.getElementById('statVpn').textContent = data.alien_foreign_sites;
+                document.getElementById('statCdn').textContent = data.cdn_hosts;
 
-                scanResults = data.results || [];
-                renderScanTable();
+                const score = data.avg_ban_risk;
+                const verdict = data.subnet_verdict;
+                const risk = document.getElementById('statRisk');
+                risk.textContent = scoreLabel(score);
+                risk.style.color = verdict.badge_color;
 
-                if (!data.is_scanning && isScanning) {
+                const banner = document.getElementById('verdictBanner');
+                banner.style.display = data.scanned_hosts ? 'block' : 'none';
+                banner.style.borderColor = verdict.badge_color;
+                banner.style.backgroundColor = verdict.badge_color + '1f';
+                const title = document.getElementById('verdictTitle');
+                title.textContent = verdict.title;
+                title.style.color = verdict.badge_color;
+                document.getElementById('verdictText').textContent = verdict.explanation;
+
+                const percentage = data.total_hosts ? Math.round(data.scanned_hosts / data.total_hosts * 100) : 0;
+                document.getElementById('progressBar').style.width = percentage + '%';
+                document.getElementById('progressPercent').textContent = percentage + '%';
+                document.getElementById('progressText').textContent =
+                    data.error || `Проверено ${data.scanned_hosts} из ${data.total_hosts}`;
+
+                scanResults.push(...data.results);
+                if (data.results.length) renderScanTable();
+                if (!data.is_scanning && !data.has_more) {
                     isScanning = false;
-                    clearInterval(pollTimer);
                     setScanBtnState(false);
-                    document.getElementById('progressText').innerText = 'Аудит подсети завершен!';
                     loadDbStats();
                 }
-            } catch (e) {
-                console.error('Scan poll error:', e);
+                if (data.has_more) nextDelay = 0;
+            } catch (error) {
+                if (id === scanId) document.getElementById('progressText').textContent = error.message;
+            } finally {
+                if (id === scanId && isScanning) {
+                    pollTimer = setTimeout(() => pollScanStatus(id), nextDelay);
+                }
             }
         }
 
         function setScanFilter(filter, btn) {
             scanFilter = filter;
+            scanPage = 0;
             document.querySelectorAll('.pill-filters .pill-btn').forEach(b => b.classList.remove('active'));
             btn.classList.add('active');
             renderScanTable();
         }
 
+        function moveScanPage(offset) {
+            scanPage += offset;
+            renderScanTable();
+        }
+
+        function appendCell(row, value, className = '') {
+            const cell = row.insertCell();
+            cell.className = className;
+            if (value instanceof Node) cell.append(value);
+            else cell.textContent = value;
+            return cell;
+        }
+
+        function badge(label, color) {
+            const item = document.createElement('span');
+            item.className = `badge badge-${color}`;
+            item.textContent = label;
+            return item;
+        }
+
+        function emptyTable(tbody, message) {
+            const cell = appendCell(tbody.insertRow(), message);
+            cell.colSpan = 7;
+            cell.style.cssText = 'text-align:center;padding:36px;color:var(--text-sub)';
+        }
+
         function renderScanTable() {
             const tbody = document.getElementById('scanTableBody');
             const search = document.getElementById('scanSearchInput').value.toLowerCase();
-
-            if (scanResults.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:48px; color:var(--text-sub);">Нет результатов</td></tr>';
-                return;
-            }
-
             const filtered = scanResults.filter(r => {
                 const text = `${r.ip} ${r.discovered_domain} ${r.asn_org} ${r.subnet_match_details}`.toLowerCase();
                 if (search && !text.includes(search)) return false;
-
-                if (scanFilter === 'VPN' && !r.is_candidate && r.subnet_match_type !== 'ALIEN_FOREIGN') return false;
-                if (scanFilter === 'CDN' && r.subnet_match_type !== 'CDN_EDGE_NODE') return false;
-                if (scanFilter === 'LEGIT' && (r.is_from_this_subnet !== true || !r.port_443_open)) return false;
-                if (scanFilter === 'ACTIVE' && !r.port_443_open && !r.port_80_open) return false;
-
+                if (scanFilter === 'VPN') return r.is_from_this_subnet === false;
+                if (scanFilter === 'CDN') return r.is_cdn;
+                if (scanFilter === 'LEGIT') return r.is_from_this_subnet === true;
+                if (scanFilter === 'ACTIVE') return r.port_443_open || r.port_80_open;
                 return true;
             });
 
-            if (filtered.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:36px; color:var(--text-sub);">Ни один хост не соответствует фильтру</td></tr>';
+            tbody.replaceChildren();
+            const pages = Math.max(1, Math.ceil(filtered.length / scanPageSize));
+            scanPage = Math.max(0, Math.min(scanPage, pages - 1));
+            document.getElementById('scanPagination').hidden = pages <= 1;
+            document.getElementById('scanPageInfo').textContent = `${scanPage + 1} / ${pages}`;
+            document.getElementById('scanPrev').disabled = scanPage === 0;
+            document.getElementById('scanNext').disabled = scanPage + 1 >= pages;
+            if (!filtered.length) {
+                emptyTable(tbody, 'Нет результатов для выбранного фильтра');
                 return;
             }
 
-            let html = '';
-            filtered.forEach((r, idx) => {
-                let badge = '<span class="badge badge-gray">— Закрыт</span>';
-                if (r.port_443_open) {
-                    if (r.subnet_match_type === 'CDN_EDGE_NODE') {
-                        badge = '<span class="badge badge-cdn">🌐 Легитимный CDN</span>';
-                    } else if (r.is_from_this_subnet === true) {
-                        badge = '<span class="badge badge-native">✓ Родной сайт</span>';
-                    } else if (r.is_from_this_subnet === false) {
-                        badge = '<span class="badge badge-reality">⚡ ЧУЖОЙ SNI (Reality)</span>';
-                    } else if (r.subnet_match_type === 'SNI_REQUIRED') {
-                        badge = '<span class="badge badge-yellow">🔒 Нужен SNI</span>';
-                    } else if (r.subnet_match_type === 'HTTP_DEVICE') {
-                        badge = '<span class="badge badge-cdn">📡 Устройство</span>';
-                    } else if (r.subnet_match_type === 'TCP_RST') {
-                        badge = '<span class="badge badge-gray">⛔ Сброс TLS (RST)</span>';
-                    } else if (r.tls_version) {
-                        badge = '<span class="badge badge-yellow">ℹ️ Без домена / Не опр.</span>';
-                    } else {
-                        badge = '<span class="badge badge-gray">⏱ Таймаут TLS</span>';
-                    }
-                } else if (r.port_80_open) {
-                    badge = '<span class="badge badge-gray">🌐 Только HTTP</span>';
-                }
+            const start = scanPage * scanPageSize;
+            filtered.slice(start, start + scanPageSize).forEach(r => {
+                const row = tbody.insertRow();
+                row.className = 'clickable';
+                row.addEventListener('click', () => openScanModal(r));
+                const address = r.ip.includes(':') ? `[${r.ip}]` : r.ip;
+                appendCell(row, `${address}:${r.port}`, 'mono');
+                const domain = appendCell(row, r.discovered_domain, 'mono');
+                const protocol = document.createElement('small');
+                protocol.textContent = r.tls_version ? `${r.tls_version} (${r.alpn || '—'})` : (r.http_server_80 || '');
+                protocol.style.cssText = 'display:block;color:var(--text-sub)';
+                domain.append(protocol);
 
-                let riskColor = 'var(--green)';
-                if (r.ban_risk_score >= 60) riskColor = 'var(--red)';
-                else if (r.ban_risk_score >= 30) riskColor = 'var(--yellow)';
+                let verdict = badge('Нет TCP', 'gray');
+                if (r.is_from_this_subnet === true) verdict = badge('Адрес есть в DNS', 'native');
+                else if (r.is_from_this_subnet === false) verdict = badge('Расхождение DNS', 'yellow');
+                else if (r.subnet_match_type === 'CDN_EDGE_NODE') verdict = badge('Признаки CDN', 'cdn');
+                else if (r.subnet_match_type === 'SNI_REQUIRED') verdict = badge('Нужен SNI', 'yellow');
+                else if (r.tls_version) verdict = badge('Не определено', 'yellow');
+                else if (r.port_443_open) verdict = badge('TLS не получен', 'gray');
+                else if (r.port_80_open) verdict = badge('Только HTTP', 'gray');
+                appendCell(row, verdict);
+                appendCell(row, scoreLabel(r.ban_risk_score), 'mono');
 
-                const port443Badge = !r.port_443_open
-                    ? '<span class="badge badge-gray">443:ЗАКРЫТ</span>'
-                    : (r.tls_version
-                        ? '<span class="badge badge-native">443:OK</span>'
-                        : `<span class="badge badge-yellow">443:${r.subnet_match_type === 'SNI_REQUIRED' ? 'SNI' : (r.subnet_match_type === 'TCP_RST' ? 'RST' : 'NO-TLS')}</span>`);
-
-                const domText = r.discovered_domain || (r.port_443_open ? 'Нет ответа TLS' : 'Закрыт');
-                const subText = r.tls_version
-                    ? `${r.tls_version} (${r.alpn || 'no alpn'})`
-                    : (r.port_443_open ? (r.http_server_80 || r.subnet_match_type || 'Нет TLS') : (r.port_80_open ? (r.http_server_80 || 'HTTP 80') : 'Порт закрыт'));
-
-                html += `
-                <tr class="clickable" onclick="openModalByIp('${r.ip}')">
-                    <td class="mono" style="font-weight:700;">${r.ip}</td>
-                    <td>
-                        <div class="mono" style="font-weight:700; color: ${r.tls_version ? 'var(--accent)' : 'var(--text-main)'};">
-                            ${domText}
-                        </div>
-                        <small style="color:var(--text-sub);">${subText}</small>
-                    </td>
-                    <td>${badge}</td>
-                    <td>
-                        <span class="mono" style="font-weight:800; font-size:14px; color:${riskColor};">${r.ban_risk_score}%</span>
-                        <small style="display:block; color:${riskColor}; font-weight:700;">${r.ban_risk_level}</small>
-                    </td>
-                    <td>
-                        ${port443Badge}
-                        <span class="badge ${r.port_80_open ? 'badge-native' : 'badge-gray'}">80:${r.port_80_open ? 'OK' : 'OFF'}</span>
-                    </td>
-                    <td>
-                        <div style="font-weight:600;">AS${r.asn || 'N/A'}</div>
-                        <small style="color:var(--text-sub);">${(r.asn_org || '').substring(0, 18)} (${r.country || 'XX'})</small>
-                    </td>
-                    <td style="font-size:12px; color:#cbd5e1; max-width:280px;">
-                        ${r.subnet_match_details}
-                    </td>
-                </tr>
-                `;
+                const ports = appendCell(row, badge(r.tls_version ? '443: TLS' : (r.port_443_open ? '443: TCP' : '443: —'), r.tls_version ? 'native' : 'gray'));
+                ports.append(' ', badge(r.port_80_open ? '80: TCP' : '80: —', r.port_80_open ? 'native' : 'gray'));
+                appendCell(row, `AS${r.asn || '—'} ${r.asn_org || ''}`);
+                appendCell(row, r.subnet_match_details);
             });
-
-            tbody.innerHTML = html;
         }
 
-        function openModalByIp(ip) {
-            const r = scanResults.find(item => item.ip === ip);
-            if (!r) return;
-
-            document.getElementById('mIp').innerText = `${r.ip}:443`;
+        function openScanModal(r) {
+            document.getElementById('mIp').innerText = `${r.ip}:${r.port}`;
             document.getElementById('mSentSni').innerText = r.sent_sni || 'None (без SNI)';
             document.getElementById('mDiscoveredDomain').innerText = r.discovered_domain;
             document.getElementById('mTlsAlpn').innerText = `${r.tls_version || 'None'} / ALPN: ${r.alpn || 'None'}`;
@@ -749,8 +752,8 @@
             document.getElementById('mAsn').innerText = `AS${r.asn || 'N/A'} — ${r.asn_org || 'Unknown'} (${r.country || 'XX'})`;
             document.getElementById('mPtr').innerText = r.ptr || 'Отсутствует';
 
-            document.getElementById('mRiskScore').innerText = `${r.ban_risk_score}% (${r.ban_risk_level})`;
-            document.getElementById('mRealityProb').innerText = `${r.reality_probability}%`;
+            document.getElementById('mRiskScore').innerText = scoreLabel(r.ban_risk_score);
+            document.getElementById('mRealityProb').innerText = scoreLabel(r.reality_score);
             document.getElementById('mRecommendations').innerText = (r.recommendations && r.recommendations.length > 0) ? r.recommendations.join(' | ') : 'Особых рекомендаций нет.';
 
             document.getElementById('detailModal').style.display = 'flex';
@@ -758,25 +761,14 @@
 
         function openModalFromDb(s) {
             document.getElementById('mIp').innerText = `${s.ip}:${s.port}`;
-            document.getElementById('mSentSni').innerText = 'None (без SNI / ClientHello)';
-            document.getElementById('mDiscoveredDomain').innerText = s.domain;
-            document.getElementById('mTlsAlpn').innerText = `${s.tls_version || 'TLSv1.3'} / ALPN: h2,http/1.1`;
-            document.getElementById('mCipher').innerText = 'TLS_AES_128_GCM_SHA256';
-
-            document.getElementById('mCertCn').innerText = s.domain;
-            document.getElementById('mCertIssuer').innerText = 'Let\'s Encrypt / DigiCert / Cloudflare';
-            document.getElementById('mCertSans').innerText = s.domain;
-
-            document.getElementById('mRealIps').innerText = s.real_dns_ips || 'Не резолвится';
-            document.getElementById('mAffinityBadge').innerText = s.last_status === 'FIXED_LEGIT' ? 'SUBNET_MATCH_24' : (s.last_status === 'CDN_NODE' ? 'CDN_EDGE_NODE' : 'MISMATCH_REALITY');
-            document.getElementById('mAffinityDetails').innerText = s.last_status === 'FIXED_LEGIT' ? 'Хост исправился и установил легитимный домен' : (s.last_status === 'CDN_NODE' ? 'Хост определен как официальный CDN узел' : `Чужой сайт! Хост маскируется под ${s.domain}. Проверено (hits): ${s.hits}.`);
-
-            document.getElementById('mAsn').innerText = 'Хост из исторической базы Reality';
-            document.getElementById('mPtr').innerText = '—';
-
-            document.getElementById('mRiskScore').innerText = s.is_active ? '85% (HIGH)' : '10% (LOW)';
-            document.getElementById('mRealityProb').innerText = s.is_active ? '95%' : '0%';
-            document.getElementById('mRecommendations').innerText = s.is_active ? 'Обнаружена маскировка под чужой SNI. Риск бана подсети крайне высок.' : 'Хост неактивен либо исправился.';
+            for (const id of ['mSentSni', 'mCipher', 'mCertCn', 'mCertIssuer', 'mCertSans', 'mAsn', 'mPtr', 'mRiskScore', 'mRealityProb', 'mRecommendations']) {
+                document.getElementById(id).textContent = '—';
+            }
+            document.getElementById('mDiscoveredDomain').textContent = s.domain;
+            document.getElementById('mTlsAlpn').textContent = s.tls_version || '—';
+            document.getElementById('mRealIps').textContent = s.real_dns_ips || '—';
+            document.getElementById('mAffinityBadge').textContent = dbStatus(s)[0];
+            document.getElementById('mAffinityDetails').textContent = `Наблюдений: ${s.hits}. Последняя проверка: ${s.last_checked || '—'}.`;
 
             document.getElementById('detailModal').style.display = 'flex';
         }
@@ -804,6 +796,14 @@
             }
         }
 
+        function dbStatus(record) {
+            if (record.last_status === 'FIXED_LEGIT') return ['Адрес есть в DNS', 'native'];
+            if (record.last_status === 'CDN_NODE') return ['DNS совпал, признаки CDN', 'cdn'];
+            if (record.last_status === 'CHANGED_SNI') return ['Изменилось имя', 'yellow'];
+            if (!record.is_active) return ['Неактуально', 'gray'];
+            return ['Кандидат', 'yellow'];
+        }
+
         async function loadDbServers() {
             try {
                 const url = `/api/db/servers?page=${dbCurrentPage}&limit=40&search=${encodeURIComponent(dbSearchQuery)}&status=${dbActiveFilter}`;
@@ -816,33 +816,23 @@
                 document.getElementById('dbNextBtn').disabled = data.page >= data.pages;
 
                 const tbody = document.getElementById('dbTableBody');
-                if (data.servers.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:30px; color:var(--text-sub);">В базе данных нет записей по указанному запросу</td></tr>';
+                tbody.replaceChildren();
+                if (!data.servers.length) {
+                    emptyTable(tbody, 'Записи не найдены');
                     return;
                 }
-
-                let html = '';
-                data.servers.forEach(s => {
-                    let statusBadge = '<span class="badge badge-reality">● REALITY</span>';
-                    if (s.last_status === 'OFFLINE' || s.is_active === 0) statusBadge = '<span class="badge badge-gray">○ OFFLINE</span>';
-                    else if (s.last_status === 'FIXED_LEGIT') statusBadge = '<span class="badge badge-native">🟢 ИСПРАВИЛСЯ</span>';
-                    else if (s.last_status === 'CDN_NODE') statusBadge = '<span class="badge badge-cdn">🌐 CDN УЗЕЛ</span>';
-                    else if (s.last_status === 'CHANGED_SNI') statusBadge = '<span class="badge badge-yellow">🟡 СМЕНИЛ SNI</span>';
-
-                    const sJson = JSON.stringify(s).replace(/"/g, '&quot;');
-                    html += `
-                    <tr class="clickable" onclick="openModalFromDb(${sJson})">
-                        <td class="mono" style="font-weight:700;">${s.ip}:${s.port}</td>
-                        <td class="mono" style="color:var(--accent); font-weight:600;">${s.domain}</td>
-                        <td class="mono">${s.tls_version || 'TLSv1.3'}</td>
-                        <td class="mono" style="font-weight:800; color:var(--yellow);">${s.hits}</td>
-                        <td>${statusBadge}</td>
-                        <td class="mono" style="font-size:11px; color:var(--text-sub);">${s.real_dns_ips || '—'}</td>
-                        <td style="font-size:12px; color:var(--text-sub);">${s.last_seen}</td>
-                    </tr>
-                    `;
+                data.servers.forEach(record => {
+                    const row = tbody.insertRow();
+                    row.className = 'clickable';
+                    row.addEventListener('click', () => openModalFromDb(record));
+                    appendCell(row, `${record.ip}:${record.port}`, 'mono');
+                    appendCell(row, record.domain, 'mono');
+                    appendCell(row, record.tls_version || '—', 'mono');
+                    appendCell(row, record.hits, 'mono');
+                    appendCell(row, badge(...dbStatus(record)));
+                    appendCell(row, record.real_dns_ips || '—', 'mono');
+                    appendCell(row, record.last_seen || '—');
                 });
-                tbody.innerHTML = html;
             } catch (e) {
                 console.error('Db servers error:', e);
             }
@@ -920,16 +910,21 @@
                 document.getElementById('auditChecked').innerText = `${p.checked} / ${p.total}`;
                 document.getElementById('auditFixed').innerText = p.fixed;
                 document.getElementById('auditCdn').innerText = p.cdn;
-                document.getElementById('auditSame').innerText = p.same_reality;
+                document.getElementById('auditSame').textContent = p.same_reality;
+                document.getElementById('auditUnknown').textContent = p.inconclusive;
 
                 const feed = document.getElementById('auditFeed');
-                if (data.recent_events && data.recent_events.length > 0) {
-                    feed.innerHTML = data.recent_events.map(e => `
-                        <div class="audit-line ${e.type}">
-                            <span>● [${e.type}] ${e.ip}:${e.port}</span>
-                            <span>${e.desc}</span>
-                        </div>
-                    `).join('');
+                if (data.recent_events.length) {
+                    feed.replaceChildren(...data.recent_events.map(event => {
+                        const row = document.createElement('div');
+                        row.classList.add('audit-line', event.type);
+                        const host = document.createElement('span');
+                        host.textContent = `${event.ip}:${event.port}`;
+                        const detail = document.createElement('span');
+                        detail.textContent = event.desc;
+                        row.append(host, detail);
+                        return row;
+                    }));
                 }
 
                 if (!data.is_auditing && isAuditing) {
@@ -938,7 +933,6 @@
                     document.getElementById('auditBtn').disabled = false;
                     document.getElementById('auditBtn').innerHTML = '<span>🔍</span> <span>Запустить аудит базы</span>';
                     document.getElementById('auditBtn').classList.remove('danger');
-                    alert(`Аудит завершен! Исправились: ${p.fixed}, выключены: ${p.offline}, активны: ${p.same_reality}`);
                     loadDbStats();
                 }
             } catch (e) {

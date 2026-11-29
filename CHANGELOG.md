@@ -2,6 +2,23 @@
 
 All notable changes to **RealityChecker** are documented in this file.
 
+## [v3.2.0] - 2026-11-29
+
+### 🔒 Security & Hardening
+- **Защита Web Dashboard API (`web_server.py`)**: добавлена строгая проверка заголовков `Host`, `Origin` и `Sec-Fetch-Site` против cross-origin / DNS rebinding запросов, ограничения размера заголовков (`16 КБ`) и тела запроса (`64 КБ`), запрет дублирующихся заголовков и `Transfer-Encoding`.
+- **HTML-экранирование отчётов (`exporter.py`)**: значения из сканирования экранируются через `html.escape` в `ReportExporter.render_html` / `to_html`.
+- **Только HTTPS для внешних GeoIP/ASN запросов (`asn_lookup.py`)**: убран незашифрованный `http://ip-api.com`, используются `ipwhois.app`, `api.ip.sb` и `stat.ripe.net`.
+
+### 🚀 Added & Improved
+- **Лимиты и пагинация (`config.py`, `scanner.py`, `web_server.py`, `templates/index.html`)**: заданы пределы целей (`MAX_SCAN_TARGETS = 65536`) и параллельности (`MAX_CONCURRENCY = 256`), валидация настроек (`validate_scan_settings`), ограниченная отмена воркеров при `/api/stop` и пагинация выдачи `/api/scan/status` через `offset` / `limit`.
+- **Уточнение TLS / DNS / риск-модели (`scanner.py`, `risk_engine.py`, `db.py`, `cli.py`)**:
+  - Проверка wildcard-имён сертификата ровно на один поддоменный уровень (`certificate_matches_name`).
+  - Балльная оценка `0–100` (`points_out_of_100` / `None` при отсутствии TLS-данных) и статус подсети `INSUFFICIENT_DATA` («Недостаточно данных») при неполном покрытии.
+  - Разделение статусов `REALITY_CANDIDATE` и `REALITY_ACTIVE` в БД и сохранение прежнего статуса записи (`INCONCLUSIVE`) при неразрешённом DNS в аудите `--check-fixed`.
+- **Тесты**: расширено покрытие юнит- и Web API тестов в `tests/test_all.py` и `tests/test_web_api.py` (37 тестов).
+
+---
+
 ## [v3.1.0] - 2026-11-29
 
 ### 🚀 Added

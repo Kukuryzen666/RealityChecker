@@ -1,6 +1,6 @@
 """
 Ban Risk Probability Engine, Subnet Doom Verdict and VLESS-Reality Detection Heuristics.
-Calculates censorship ban risk (0-100%) and determines whether a subnet is doomed or clean.
+Summarizes observed network and TLS differences on a 0-100 point scale.
 """
 
 from dataclasses import dataclass, field
@@ -11,6 +11,7 @@ from reality_checker.config import (
     SNI_OWNER_ASNS,
     SUBNET_STATUS_CLEAN,
     SUBNET_STATUS_DOOMED,
+    SUBNET_STATUS_INSUFFICIENT,
     SUBNET_STATUS_WARNING,
     WEIGHTS,
 )
@@ -27,9 +28,9 @@ class RiskFactorDetail:
 
 @dataclass
 class RiskEvaluation:
-    ban_risk_score: float  # 0.0 to 100.0%
+    ban_risk_score: Optional[float]
     ban_risk_level: str    # 'LOW', 'MODERATE', 'HIGH', 'CRITICAL'
-    vless_reality_probability: float  # 0.0 to 100.0%
+    vless_reality_probability: Optional[float]
     is_reality_candidate: bool
     summary: str
     factors: List[RiskFactorDetail] = field(default_factory=list)
@@ -38,19 +39,21 @@ class RiskEvaluation:
 
 @dataclass
 class SubnetVerdict:
-    status: str          # 'DOOMED', 'WARNING', 'CLEAN'
-    title: str           # e.g. "ПИЗДА ПОДСЕТИ (Критический риск бана)", "ПОДСЕТЬ ЧИСТАЯ"
+    status: str
+    title: str
     badge_color: str     # '#ef4444', '#f59e0b', '#10b981'
     explanation: str     # human readable explanation why the subnet is doomed or clean
     alien_sni_count: int
     native_sni_count: int
     active_https_count: int
     closed_port_80_count: int
-    avg_ban_risk: float
+    avg_ban_risk: Optional[float]
+    classified_host_count: int
+    scanned_host_count: int
 
 
 class BanRiskEngine:
-    """Calculates ban probability based on ISP/DPI heuristics (RKN TSPU, GFW)."""
+    """Scores protocol and hosting observations with heuristic weights."""
 
     @staticmethod
     def get_sni_root_domain(sni: str) -> str:
@@ -83,44 +86,13 @@ class BanRiskEngine:
     ) -> RiskEvaluation:
         """Computes risk evaluation and VLESS-Reality indicators for a given target."""
 
-        if not port_443_open:
+        if not port_443_open or not tls_version or tls_version in ("TIMEOUT", "CLOSED", "SSL_ERROR", "NO_CERT", "FAILED", "TCP_RST"):
             return RiskEvaluation(
-                ban_risk_score=0.0,
-                ban_risk_level="LOW",
-                vless_reality_probability=0.0,
+                ban_risk_score=None,
+                ban_risk_level="UNKNOWN",
+                vless_reality_probability=None,
                 is_reality_candidate=False,
-                summary="Порт 443 закрыт. HTTPS-сервер не обнаружен.",
-                factors=[
-                    RiskFactorDetail(
-                        factor_name="port_443",
-                        score=0.0,
-                        max_score=100.0,
-                        description="Порт 443 закрыт. Не является узлом VLESS-Reality.",
-                        severity="OK",
-                    )
-                ],
-                recommendations=[],
-            )
-
-        # Check if TLS handshake succeeded or timed out
-        if not tls_version or tls_version in ("TIMEOUT", "CLOSED", "SSL_ERROR", "NO_CERT", "FAILED", "TCP_RST"):
-            factors = [
-                RiskFactorDetail(
-                    factor_name="tls_handshake",
-                    score=0.0,
-                    max_score=100.0,
-                    description="Порт 443 открыт, но TLS-сертификат не получен (таймаут или сброс рукопожатия). Чужих доменов не обнаружено.",
-                    severity="OK",
-                )
-            ]
-            return RiskEvaluation(
-                ban_risk_score=0.0,
-                ban_risk_level="LOW",
-                vless_reality_probability=0.0,
-                is_reality_candidate=False,
-                summary="Порт 443 открыт, но TLS-рукопожатие не завершено. Признаков чужого SNI не обнаружено.",
-                factors=factors,
-                recommendations=[],
+                summary="Недостаточно данных для оценки TLS.",
             )
 
         factors: List[RiskFactorDetail] = []
@@ -134,7 +106,7 @@ class BanRiskEngine:
                 factor_name="subnet_origin",
                 score=0.0,
                 max_score=float(WEIGHTS["asn_sni_mismatch"]),
-                description=f"Родной сайт подсети: Домен '{sni}' легитимно привязан к этой сети/провайдеру ({asn_org}).",
+                description=f"Адрес найден в DNS домена или указан в IP SAN: '{sni}'.",
                 severity="OK",
             ))
         elif is_from_this_subnet is False:
@@ -145,11 +117,11 @@ class BanRiskEngine:
                     factor_name="subnet_origin",
                     score=asn_mismatch_score,
                     max_score=float(WEIGHTS["asn_sni_mismatch"]),
-                    description=f"Чужой сайт на VPS: Домен '{sni}' НЕ принадлежит этой подсети/провайдеру {asn_org} (AS{asn or 'N/A'}). Маскировка Reality легко вычисляется ТСПУ.",
+                    description=f"Адрес на хостинге {asn_org} (AS{asn or 'N/A'}) отсутствует в полученных DNS-ответах для '{sni}'.",
                     severity="CRITICAL",
                 ))
                 recommendations.append(
-                    f"Замените чужое SNI '{sni}' на домен, который реально хостится в этой сети/ASN {asn} ({asn_org}), чтобы избежать бана."
+                    f"Сверьте адреса из DNS с конфигурацией проверяемого сервиса."
                 )
             elif not port_80_open or tls_version == "TLSv1.3":
                 asn_mismatch_score = float(WEIGHTS["asn_sni_mismatch"]) * 0.85
@@ -157,7 +129,7 @@ class BanRiskEngine:
                     factor_name="subnet_origin",
                     score=asn_mismatch_score,
                     max_score=float(WEIGHTS["asn_sni_mismatch"]),
-                    description=f"Чужой сайт '{sni}' не принадлежит сети провайдера {asn_org} (AS{asn or 'N/A'}).",
+                    description=f"Проверяемый IP отсутствует в полученных DNS-ответах для '{sni}'.",
                     severity="CRITICAL",
                 ))
             else:
@@ -166,7 +138,7 @@ class BanRiskEngine:
                     factor_name="subnet_origin",
                     score=asn_mismatch_score,
                     max_score=float(WEIGHTS["asn_sni_mismatch"]),
-                    description=f"Несоответствие домена '{sni}' и провайдера {asn_org}.",
+                    description=f"DNS-адреса домена '{sni}' отличаются от проверяемого IP.",
                     severity="WARN",
                 ))
         else:
@@ -174,7 +146,7 @@ class BanRiskEngine:
                 factor_name="subnet_origin",
                 score=5.0,
                 max_score=float(WEIGHTS["asn_sni_mismatch"]),
-                description="Сертификат без определенного доменного имени.",
+                description="Привязка домена к адресу не установлена.",
                 severity="WARN",
             ))
             asn_mismatch_score = 5.0
@@ -190,15 +162,15 @@ class BanRiskEngine:
                 score=port_80_score,
                 max_score=float(WEIGHTS["port_80_closed"]),
                 description=(
-                    "Порт 80 закрыт, но домен привязан к этому IP."
+                    "На порту 80 не удалось получить ответ."
                     if is_from_this_subnet is True else
-                    "Порт 80 ЗАКРЫТ при открытом 443. У настоящих сайтов порт 80 всегда открыт и делает 301 Redirect на HTTPS. Системы ТСПУ считают это верным признаком прокси."
+                    "На порту 80 не удалось получить ответ при доступном TLS."
                 ),
                 severity="WARN" if is_from_this_subnet is True else "CRITICAL",
             ))
             if is_from_this_subnet is not True:
                 recommendations.append(
-                    "Откройте порт 80 (HTTP) и настройте 301-редирект на HTTPS, чтобы сервер выглядел как легитимный веб-сайт."
+                    "Сверьте доступность HTTP с ожидаемой конфигурацией сервиса."
                 )
         elif not port_80_redirects:
             port_80_score = 2.0 if is_from_this_subnet is True else float(WEIGHTS["port_80_closed"]) * 0.3
@@ -206,7 +178,7 @@ class BanRiskEngine:
                 factor_name="port_80_asymmetry",
                 score=port_80_score,
                 max_score=float(WEIGHTS["port_80_closed"]),
-                description="Порт 80 открыт, но не отдает стандартный 301/302 HTTPS редирект.",
+                description="Ответ на порту 80 без перенаправления на HTTPS.",
                 severity="WARN",
             ))
         else:
@@ -214,7 +186,7 @@ class BanRiskEngine:
                 factor_name="port_80_asymmetry",
                 score=0.0,
                 max_score=float(WEIGHTS["port_80_closed"]),
-                description="Порт 80 открыт с корректным HTTP->HTTPS редиректом. Поведение настоящего веб-сайта.",
+                description="Порт 80 возвращает перенаправление на HTTPS.",
                 severity="OK",
             ))
         total_risk += port_80_score
@@ -232,7 +204,7 @@ class BanRiskEngine:
             ))
             if is_from_this_subnet is not True:
                 recommendations.append(
-                    f"Замените в панели хостинга стандартную PTR-запись '{ptr}' на нейтральный домен."
+                    f"Сверьте PTR-запись '{ptr}' с ожидаемым именем узла."
                 )
         elif not ptr:
             ptr_score = 3.0 if is_from_this_subnet is True else float(WEIGHTS["ptr_vps_leak"]) * 0.4
@@ -240,7 +212,7 @@ class BanRiskEngine:
                 factor_name="ptr_vps_leak",
                 score=ptr_score,
                 max_score=float(WEIGHTS["ptr_vps_leak"]),
-                description="У IP адреса отсутствует обратная PTR (rDNS) запись.",
+                description="Обратная PTR-запись не получена.",
                 severity="WARN",
             ))
         else:
@@ -261,11 +233,11 @@ class BanRiskEngine:
                 factor_name="tls_compliance",
                 score=tls_score,
                 max_score=float(WEIGHTS["tls_not_13_or_no_h2"]),
-                description=f"Версия TLS: '{tls_version}'. Для Reality требуется TLS 1.3! При TLS 1.2 сертификаты видны цензору в открытом виде.",
+                description=f"Версия TLS: '{tls_version}'. Зафиксирована версия TLS ниже 1.3.",
                 severity="CRITICAL",
             ))
             recommendations.append(
-                "Включите обязательный TLS 1.3 в Xray / fallback веб-сервере."
+                "Сверьте версию TLS с конфигурацией сервиса."
             )
         elif alpn != "h2":
             tls_score = 3.0 if is_from_this_subnet is True else float(WEIGHTS["tls_not_13_or_no_h2"]) * 0.5
@@ -273,7 +245,7 @@ class BanRiskEngine:
                 factor_name="tls_compliance",
                 score=tls_score,
                 max_score=float(WEIGHTS["tls_not_13_or_no_h2"]),
-                description=f"Согласован ALPN '{alpn or 'None'}'. Отсутствие HTTP/2 (h2) делает TLS-отпечаток подозрительным.",
+                description=f"Согласован ALPN '{alpn or 'None'}'. Протокол HTTP/2 не согласован.",
                 severity="WARN",
             ))
         else:
@@ -281,7 +253,7 @@ class BanRiskEngine:
                 factor_name="tls_compliance",
                 score=0.0,
                 max_score=float(WEIGHTS["tls_not_13_or_no_h2"]),
-                description="TLS 1.3 согласован с ALPN 'h2'. Соответствует браузерному профилю.",
+                description="TLS 1.3 согласован с ALPN 'h2'.",
                 severity="OK",
             ))
         total_risk += tls_score
@@ -293,7 +265,7 @@ class BanRiskEngine:
             factor_name="hosting_reputation",
             score=round(hosting_score, 1),
             max_score=float(WEIGHTS["hosting_asn_reputation"]),
-            description=f"Индекс внимания цензуры к пулу провайдера {asn_org}: {int(hosting_risk_factor * 100)}%.",
+            description=f"Коэффициент для провайдера {asn_org}: {hosting_risk_factor:.2f}.",
             severity="WARN" if hosting_risk_factor > 0.7 else "OK",
         ))
 
@@ -307,7 +279,7 @@ class BanRiskEngine:
                     factor_name="fallback_anomaly",
                     score=fallback_score,
                     max_score=float(WEIGHTS["fallback_anomaly"]),
-                    description=f"Задержка TLS ({handshake_rtt_ms:.1f}мс) в {rtt_ratio:.1f} раз больше TCP пинга ({tcp_rtt_ms:.1f}мс). Выдает проксирование на удаленный dest.",
+                    description=f"Задержка TLS ({handshake_rtt_ms:.1f}мс) в {rtt_ratio:.1f} раз больше TCP пинга ({tcp_rtt_ms:.1f}мс). Измерения сделаны на отдельных соединениях.",
                     severity="WARN",
                 ))
 
@@ -316,16 +288,16 @@ class BanRiskEngine:
 
         if ban_risk_score <= 25.0:
             ban_risk_level = "LOW"
-            summary_risk = "Низкий шанс бана (сайт из этой подсети или надежная маскировка)."
+            summary_risk = "Низкий балл по наблюдаемым признакам."
         elif ban_risk_score <= 50.0:
             ban_risk_level = "MODERATE"
-            summary_risk = "Средний шанс бана (есть видимые расхождения для систем DPI)."
+            summary_risk = "Средний балл по наблюдаемым признакам."
         elif ban_risk_score <= 75.0:
             ban_risk_level = "HIGH"
-            summary_risk = "Высокий шанс бана (чужой сайт на VPS без должной маскировки)."
+            summary_risk = "Высокий балл по наблюдаемым признакам."
         else:
             ban_risk_level = "CRITICAL"
-            summary_risk = "Критический шанс бана! ТСПУ заблокирует такой сервер в ближайшую волну."
+            summary_risk = "Наивысший уровень по наблюдаемым признакам."
 
         reality_prob = 0.0
         if port_443_open and tls_version == "TLSv1.3":
@@ -347,124 +319,53 @@ class BanRiskEngine:
             ban_risk_level=ban_risk_level,
             vless_reality_probability=reality_prob,
             is_reality_candidate=is_candidate,
-            summary=f"{summary_risk} (Вероятность VLESS Reality: {reality_prob}%)",
+            summary=f"{summary_risk} (Признаки Reality: {reality_prob} баллов из 100)",
             factors=factors,
             recommendations=recommendations,
         )
 
     @classmethod
     def evaluate_subnet_verdict(cls, results: list) -> SubnetVerdict:
-        """Determines the definitive subnet verdict: is the subnet doomed ('пизда подсети') or clean."""
-        # Active HTTPS with working TLS:
-        active_tls = [r for r in results if getattr(r, "port_443_open", False) and getattr(r, "tls_version", None)]
-        active_count = len(active_tls)
-        silent_tcp_count = sum(1 for r in results if getattr(r, "port_443_open", False) and not getattr(r, "tls_version", None))
+        active_tls = [r for r in results if r.port_443_open and r.tls_version]
+        mismatches = [r for r in active_tls if r.is_from_this_subnet is False]
+        matches = [r for r in active_tls if r.is_from_this_subnet is True]
+        classified = len(mismatches) + len(matches)
+        scores = [r.risk.ban_risk_score for r in active_tls if r.risk and r.risk.ban_risk_score is not None]
+        mismatch_scores = [r.risk.ban_risk_score for r in mismatches if r.risk and r.risk.ban_risk_score is not None]
+        mismatch_ratio = len(mismatches) / len(active_tls) if active_tls else 0
+        avg_risk = sum(scores) / len(scores) if scores and classified else None
+        if avg_risk is not None and mismatch_scores:
+            weight = min(0.75, max(mismatch_ratio, min(len(mismatch_scores), 25) / 40))
+            avg_risk = avg_risk * (1 - weight) + (sum(mismatch_scores) / len(mismatch_scores)) * weight
+        if avg_risk is not None:
+            avg_risk = round(avg_risk, 1)
 
-        vpn_count = sum(1 for r in results if getattr(r, "is_vpn", False))
-        cdn_count = sum(1 for r in results if getattr(r, "is_cdn", False))
-        alien_closed_80 = sum(1 for r in active_tls if getattr(r, "is_from_this_subnet", None) is False and not getattr(r, "port_80_open", False))
-        alien_count = sum(1 for r in active_tls if getattr(r, "is_from_this_subnet", None) is False and not getattr(r, "is_cdn", False))
-        native_count = sum(1 for r in active_tls if getattr(r, "is_from_this_subnet", None) is True)
-        closed_80_count = sum(1 for r in results if getattr(r, "port_443_open", False) and not getattr(r, "port_80_open", False))
-        candidates_count = sum(1 for r in active_tls if getattr(r, "risk", None) and getattr(r.risk, "is_reality_candidate", False))
-
-        total_scanned = len(results)
-        reality_count = max(vpn_count, alien_count)
-
-        # Calculate base risk only over hosts that actually completed TLS
-        if active_count > 0:
-            base_risks = [r.risk.ban_risk_score for r in active_tls if getattr(r, "risk", None)]
-            base_mean = (sum(base_risks) / len(base_risks)) if base_risks else 0.0
+        if avg_risk is None:
+            status, title, color = SUBNET_STATUS_INSUFFICIENT, "Недостаточно данных", "#94a3b8"
+        elif avg_risk >= 60 or len(mismatches) >= 25 or (len(mismatches) >= 5 and mismatch_ratio >= 0.40):
+            status, title, color = SUBNET_STATUS_DOOMED, "Заметные расхождения", "#ef4444"
+        elif mismatches or avg_risk >= 30:
+            status, title, color = SUBNET_STATUS_WARNING, "Есть расхождения", "#f59e0b"
+        elif classified < len(active_tls) or any(
+            not r.tls_version and r.tcp_443_status != "REFUSED" for r in results
+        ):
+            status, title, color = SUBNET_STATUS_INSUFFICIENT, "Недостаточно данных", "#94a3b8"
         else:
-            base_mean = 0.0
-
-        # Factor in Reality concentration so silent/native hosts don't mask a cluster of Reality nodes,
-        # while single isolated nodes in a huge clean subnet don't look artificially doomed.
-        if reality_count > 0 and active_count > 0:
-            reality_scores = [
-                r.risk.ban_risk_score
-                for r in active_tls
-                if getattr(r, "risk", None) and (getattr(r, "is_vpn", False) or getattr(r, "is_from_this_subnet", None) is False)
-            ]
-            reality_mean = (sum(reality_scores) / len(reality_scores)) if reality_scores else base_mean
-            reality_ratio = reality_count / active_count
-            share_weight = min(0.75, max(reality_ratio, min(reality_count, 25) / 40.0))
-            avg_risk = round(base_mean * (1.0 - share_weight) + reality_mean * share_weight, 1)
-        else:
-            reality_ratio = 0.0
-            avg_risk = round(base_mean, 1)
-
-        # Subnet is DOOMED if:
-        # - Small targeted check (<=5 hosts) with confirmed Reality / alien closed-80 / high risk >= 60%
-        # - Large subnet check: risk >= 60%, OR >= 25 Reality nodes, OR (>= 5 Reality and >= 40% of active HTTPS)
-        is_small_target = total_scanned <= 5 and active_count <= 5
-        if is_small_target:
-            is_doomed = (vpn_count >= 2 or alien_closed_80 > 0 or avg_risk >= 60.0)
-        else:
-            is_doomed = (
-                avg_risk >= 60.0
-                or reality_count >= 25
-                or (reality_count >= 5 and reality_ratio >= 0.40)
-            )
-
-        if is_doomed:
-            status = SUBNET_STATUS_DOOMED
-            title = f"⛔ ПИЗДА ПОДСЕТИ (Обнаружено Reality: {reality_count} шт., риск бана {avg_risk}%)"
-            badge_color = "#ef4444"
-            explanation = (
-                f"В подсети обнаружены IP с ЧУЖИМИ иностранными SNI ({alien_count} шт.) на серверах хостинга "
-                f"и подтвержденными серверами VLESS-Reality ({vpn_count} шт.). Цензура ТСПУ РКН ведет веерные блокировки таких подсетей. "
-                f"Пул находится в критической зоне риска блокировки!"
-            )
-        elif reality_count >= 1 or avg_risk >= 30.0 or candidates_count > 0:
-            status = SUBNET_STATUS_WARNING
-            title = f"⚠️ ПОДСЕТЬ ПОД УГРОЗОЙ (Reality: {reality_count} шт., шанс бана {avg_risk}%)"
-            badge_color = "#f59e0b"
-            explanation = (
-                f"В подсети обнаружены узлы VLESS-Reality ({reality_count} шт.) наряду с легитимными сайтами ({native_count} шт.). "
-                f"Есть риск точечной блокировки этих IP или повышенного внимания ТСПУ, но вся подсеть ещё не критична."
-            )
-        else:
-            status = SUBNET_STATUS_CLEAN
-            title = f"🛡️ ПОДСЕТЬ ЧИСТАЯ (Шанс бана {avg_risk}%)"
-            badge_color = "#10b981"
-            if cdn_count > 0:
-                explanation = (
-                    f"В подсети обнаружены только легитимные CDN / Edge ноды ({cdn_count} шт.) "
-                    f"или собственные домены ({native_count} шт.). Узлов VLESS-Reality не выявлено. Подсеть безопасна."
-                )
-            elif any(getattr(r, "discovered_domain", "") in ("Без домена", "Unknown", None) for r in active_tls) and native_count == 0:
-                explanation = (
-                    f"На обнаруженных активных серверах используются служебные или самоподписанные сертификаты хостинга (без чужих доменов). "
-                    f"Признаков маскировки под VLESS-Reality не выявлено. Узел безопасен."
-                )
-            elif silent_tcp_count > 0 and native_count == 0:
-                sni_req_cnt = sum(1 for r in results if getattr(r, "subnet_match_type", "") == "SNI_REQUIRED")
-                other_no_tls = silent_tcp_count - sni_req_cnt
-                detail_parts = []
-                if sni_req_cnt:
-                    detail_parts.append(f"требуют точный SNI: {sni_req_cnt}")
-                if other_no_tls:
-                    detail_parts.append(f"таймаут/сброс TLS: {other_no_tls}")
-                extra_desc = f" ({', '.join(detail_parts)})" if detail_parts else ""
-                explanation = (
-                    f"На проверенных хостах ({silent_tcp_count} шт.) открыт порт 443{extra_desc}, "
-                    f"чужих маскировочных SNI не выявлено. Риска веерного бана подсети нет."
-                )
-            else:
-                explanation = (
-                    f"Все обнаруженные на IP-адресах сайты ({native_count} шт.) легитимно принадлежат этой же подсети или провайдеру. "
-                    f"Чужих маскировочных SNI не выявлено. Риска веерной блокировки подсети нет."
-                )
+            status, title, color = SUBNET_STATUS_CLEAN, "Расхождений не найдено", "#10b981"
 
         return SubnetVerdict(
             status=status,
             title=title,
-            badge_color=badge_color,
-            explanation=explanation,
-            alien_sni_count=alien_count,
-            native_sni_count=native_count,
-            active_https_count=active_count,
-            closed_port_80_count=closed_80_count,
+            badge_color=color,
+            explanation=(
+                f"TLS получен от {len(active_tls)} из {len(results)} адресов. "
+                f"Сопоставлено адресов: {classified}, расхождений с DNS: {len(mismatches)}."
+            ),
+            alien_sni_count=len(mismatches),
+            native_sni_count=len(matches),
+            active_https_count=len(active_tls),
+            closed_port_80_count=sum(1 for r in results if r.port_443_open and not r.port_80_open),
             avg_ban_risk=avg_risk,
+            classified_host_count=classified,
+            scanned_host_count=len(results),
         )

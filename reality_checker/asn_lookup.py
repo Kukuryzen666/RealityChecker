@@ -147,32 +147,14 @@ class ASNResolver:
         )
 
     def _lookup_ip_api(self, ip: str) -> Tuple[Optional[int], str, str, str, str, str]:
-        """Fetch IP info from ip-api.com with fallbacks."""
-        try:
-            url = f"http://ip-api.com/json/{ip}?fields=status,country,countryCode,city,isp,org,as"
-            req = urllib.request.Request(url, headers={"User-Agent": "RealityChecker/1.0"})
-            with urllib.request.urlopen(req, timeout=3.0) as resp:
-                data = json.loads(resp.read().decode("utf-8", errors="ignore"))
-                if data.get("status") == "success":
-                    as_str = data.get("as", "")
-                    asn_match = re.search(r"AS(\d+)", as_str)
-                    asn = int(asn_match.group(1)) if asn_match else None
-                    org = data.get("org") or data.get("as") or "Unknown"
-                    country = data.get("country", "Unknown")
-                    country_code = data.get("countryCode", "XX")
-                    city = data.get("city", "Unknown")
-                    isp = data.get("isp", "Unknown")
-                    return asn, org, country, country_code, city, isp
-        except Exception as e:
-            logger.debug(f"IP-API lookup failed for {ip}: {e}")
-
-        # Secondary fallback: ipwhois.app
+        """Fetch ASN and geolocation over HTTPS."""
+        # ipwhois lookup
         try:
             url = f"https://ipwhois.app/json/{ip}"
             req = urllib.request.Request(url, headers={"User-Agent": "RealityChecker/1.0"})
             with urllib.request.urlopen(req, timeout=3.0) as resp:
                 data = json.loads(resp.read().decode("utf-8", errors="ignore"))
-                if data.get("success") is not False:
+                if data.get("success") is not False and data.get("asn"):
                     asn_str = str(data.get("asn", ""))
                     asn_match = re.search(r"(\d+)", asn_str)
                     asn = int(asn_match.group(1)) if asn_match else None
@@ -185,7 +167,7 @@ class ASNResolver:
         except Exception as e:
             logger.debug(f"ipwhois lookup failed for {ip}: {e}")
 
-        # Tertiary fallback: api.ip.sb (HTTPS, includes ASN + Country)
+        # api.ip.sb fallback
         try:
             url = f"https://api.ip.sb/geoip/{ip}"
             req = urllib.request.Request(url, headers={"User-Agent": "RealityChecker/2.8"})
@@ -202,7 +184,7 @@ class ASNResolver:
         except Exception as e:
             logger.debug(f"ip.sb lookup failed for {ip}: {e}")
 
-        # Quaternary fallback: RIPE Stat API (HTTPS, works reliably worldwide)
+        # RIPEstat fallback
         try:
             url = f"https://stat.ripe.net/data/prefix-overview/data.json?resource={ip}"
             req = urllib.request.Request(url, headers={"User-Agent": "RealityChecker/2.8"})
@@ -220,7 +202,7 @@ class ASNResolver:
         return None, "Unknown Provider", "Unknown", "XX", "Unknown", "Unknown"
 
 
-def fetch_asn_prefixes(asn_input: str) -> Tuple[str, List[str]]:
+def fetch_asn_prefixes(asn_input: str) -> Tuple[str, list[str]]:
     """
     Fetch all IPv4 prefixes/subnets (CIDR) for an ASN using RIPE Stat API and BGPView API.
     Input can be '24940' or 'AS24940'.

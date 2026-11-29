@@ -19,6 +19,7 @@ import urllib.request
 import warnings
 from dataclasses import dataclass, field
 from datetime import datetime
+from itertools import islice, product
 from typing import AsyncGenerator, Callable, Dict, List, Optional, Set, Tuple
 
 # Suppress cryptography deprecation/user warnings
@@ -44,10 +45,11 @@ from reality_checker.config import (
     DEFAULT_HTTP_PORT,
     DEFAULT_HTTPS_PORT,
     DEFAULT_TIMEOUT,
+    MAX_CONCURRENCY,
+    MAX_SCAN_TARGETS,
     PLACEHOLDER_EXACT_DOMAINS,
     PLACEHOLDER_TLDS,
     SNI_OWNER_ASNS,
-    TRUSTED_CA_ORGS,
 )
 from reality_checker.db import RealityDatabase
 from reality_checker.risk_engine import BanRiskEngine, RiskEvaluation
@@ -93,7 +95,9 @@ def clean_and_validate_domain(raw_name: Optional[str]) -> Optional[str]:
     except ValueError:
         pass
 
-    if "." not in domain or len(domain) < 3:
+    if len(domain) > 253 or "." not in domain or any(
+        not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in domain.split(".")
+    ):
         return None
 
     return domain
@@ -162,17 +166,18 @@ def parse_der_certificate(der: bytes) -> dict:
 
                 # SANs (domains + IP addresses)
                 sans_set = set()
+                dns_names = []
                 ips_set = set()
                 try:
                     san_ext = cert.extensions.get_extension_for_oid(ExtensionOID.SUBJECT_ALTERNATIVE_NAME)
                     for name in san_ext.value:
-                        raw_san = str(name.value).strip()
-                        try:
-                            ipaddress.ip_address(raw_san)
-                            ips_set.add(raw_san)
+                        if isinstance(name, x509.IPAddress):
+                            ips_set.add(str(name.value))
                             continue
-                        except ValueError:
-                            pass
+                        if not isinstance(name, x509.DNSName):
+                            continue
+                        raw_san = name.value.strip()
+                        dns_names.append(raw_san)
                         if raw_san.lower().rstrip(".").endswith(".invalid"):
                             result["is_no_sni_stub"] = True
                         clean = clean_and_validate_domain(raw_san)
@@ -181,7 +186,8 @@ def parse_der_certificate(der: bytes) -> dict:
                 except Exception:
                     pass
 
-                result["sans"] = sorted(list(sans_set))
+                result["dns_names"] = dns_names or ([raw_cn] if raw_cn and not ips_set else [])
+                result["sans"] = sorted(sans_set)
                 result["cert_ips"] = sorted(list(ips_set))
                 return result
         except Exception as e:
@@ -220,13 +226,19 @@ def parse_der_certificate(der: bytes) -> dict:
 
 
 def is_valid_domain(d: Optional[str]) -> bool:
-    """Check if a string looks like a valid public DNS domain name."""
-    if not d or " " in d or "." not in d:
-        return False
-    clean = d.lstrip("*.").strip().lower().rstrip(".")
-    if is_placeholder_domain(clean):
-        return False
-    return bool(re.match(r"^[a-zA-Z0-9][-a-zA-Z0-9._]{1,62}\.[a-zA-Z]{2,10}$", clean))
+    return clean_and_validate_domain(d) is not None
+
+
+def certificate_matches_name(hostname: str, names: List[str]) -> bool:
+    hostname = hostname.encode("idna").decode("ascii").lower().rstrip(".")
+    label, _, suffix = hostname.partition(".")
+    for name in names:
+        name = name.lower().rstrip(".")
+        if name == hostname:
+            return True
+        if label and name.startswith("*.") and suffix == name[2:]:
+            return True
+    return False
 
 
 def extract_primary_domain(cn: Optional[str], sans: List[str]) -> str:
@@ -280,7 +292,7 @@ class ScanResult:
     sent_ports: List[int] = field(default_factory=lambda: [443, 80])
 
     # Detection verdicts
-    status: str = "UNKNOWN"  # REALITY_VPN, CDN_EDGE, DIRECT_MATCH, SAME_SUBNET, TIMEOUT, CLOSED, NO_CERT, SSL_ERROR
+    status: str = "UNKNOWN"
     is_vpn: bool = False
     is_cdn: bool = False
     confidence: str = "NONE"
@@ -323,6 +335,7 @@ class ScanResult:
     network_info: Optional[IPNetworkInfo] = None
     risk: Optional[RiskEvaluation] = None
     error_message: Optional[str] = None
+    tcp_443_status: str = "UNKNOWN"
 
 
 def install_proactor_noise_filter(loop: Optional[asyncio.AbstractEventLoop] = None) -> None:
@@ -374,12 +387,7 @@ async def _close_writer_quietly(writer: Optional[asyncio.StreamWriter]) -> None:
 
 
 class RealityScanner:
-    """
-    High-performance async scanner using the exact v1 RealityChecker detection method.
-    Discovers certificates via ClientHello fallback (no SNI), checks affinity,
-    detects CDN edge nodes, distinguishes legitimate sites from Reality VPN camouflage,
-    and automatically records confirmed Reality nodes into SQLite.
-    """
+    """Collect TCP, TLS and DNS observations and persist heuristic candidates."""
 
     def __init__(
         self,
@@ -389,6 +397,7 @@ class RealityScanner:
         risk_engine: Optional[BanRiskEngine] = None,
         db: Optional[RealityDatabase] = None,
     ):
+        self.validate_scan_settings(concurrency, timeout)
         self.concurrency = concurrency
         self.timeout = timeout
         self.semaphore = asyncio.Semaphore(concurrency)
@@ -398,6 +407,10 @@ class RealityScanner:
         self._dns_cache: Dict[str, List[str]] = {}
         self._db_buffer: List[dict] = []
         self._db_lock = asyncio.Lock()
+        self._tls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        self._tls_context.check_hostname = False
+        self._tls_context.verify_mode = ssl.CERT_NONE
+        self._tls_context.set_alpn_protocols(["h2", "http/1.1"])
 
     async def resolve_domain_async(self, domain: str) -> List[str]:
         """Asynchronously resolve domain into public IPv4 addresses with DoH fallback and caching."""
@@ -448,11 +461,16 @@ class RealityScanner:
 
         loop = asyncio.get_running_loop()
         ips = await loop.run_in_executor(None, _resolve_sync, domain)
-        if not ips and domain.count(".") == 1 and not domain.startswith("www."):
-            ips = await loop.run_in_executor(None, _resolve_sync, f"www.{domain}")
 
         self._dns_cache[domain] = ips
         return ips
+
+    @staticmethod
+    def validate_scan_settings(concurrency: int, timeout: float) -> None:
+        if type(concurrency) is not int or not 1 <= concurrency <= MAX_CONCURRENCY:
+            raise ValueError(f"Параллельность должна быть от 1 до {MAX_CONCURRENCY}.")
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0.1 <= timeout <= 60:
+            raise ValueError("Таймаут должен быть от 0.1 до 60 секунд.")
 
     async def verify_sni_affinity(
         self,
@@ -462,147 +480,40 @@ class RealityScanner:
         all_cert_domains: List[str],
         target_asn: Optional[int] = None,
     ) -> dict:
-        """
-        Deep check of domain-to-host affinity:
-        1. Direct IP / subnet (/24, /16) / owner ASN match.
-        2. Legitimate CDN / Edge nodes (verified against CDN ASNs or IP match to prevent CDN SNI spoofing).
-        3. Known SNI owner ASN verification (even if local DNS is blocked).
-        4. Mismatch (Alien domain) with TLS 1.3 or 1.2 -> VLESS-Reality!
-        """
-        real_ips = await self.resolve_domain_async(domain)
-        is_tls_valid = tls_version in ("TLSv1.3", "TLSv1.2")
+        ip = ipaddress.ip_address(scanned_ip)
+        resolved = await self.resolve_domain_async(domain)
+        comparable_ips = [address for address in resolved if ipaddress.ip_address(address).version == ip.version]
+        owner_asns = SNI_OWNER_ASNS.get(".".join(domain.lower().split(".")[-2:]), ())
+        cdn_hint = is_cdn_indicator(domain, comparable_ips) or any(is_cdn_indicator(d, []) for d in all_cert_domains)
+        is_cdn = cdn_hint and target_asn in CDN_ASNS
+        confidence = "LOW"
 
-        root_dom = ".".join(domain.lower().split(".")[-2:]) if "." in domain else domain.lower()
-        owner_asns = SNI_OWNER_ASNS.get(root_dom)
-
-        has_cdn_domains = any(is_cdn_indicator(d, []) for d in all_cert_domains)
-        is_current_cdn = is_cdn_indicator(domain, real_ips)
-
-        # 1. Direct IP Match (always authoritative)
-        if scanned_ip in real_ips:
-            return {
-                "status": "DIRECT_MATCH",
-                "is_vpn": False,
-                "is_cdn": is_current_cdn or has_cdn_domains,
-                "confidence": "NONE",
-                "real_ips": real_ips,
-                "note": "IP точно совпадает с DNS сайта",
-                "tls_version": tls_version,
-            }
-
-        # 2. Subnet /24 Match
-        try:
-            scanned_net24 = ipaddress.ip_network(f"{scanned_ip}/24", strict=False)
-            for rip in real_ips:
-                if ipaddress.ip_address(rip) in scanned_net24:
-                    return {
-                        "status": "SUBNET_MATCH_24",
-                        "is_vpn": False,
-                        "is_cdn": is_current_cdn or has_cdn_domains,
-                        "confidence": "LOW",
-                        "real_ips": real_ips,
-                        "note": f"Совпадает /24 подсеть ({rip})",
-                        "tls_version": tls_version,
-                    }
-        except Exception:
-            pass
-
-        # 3. Subnet /16 Match
-        try:
-            scanned_net16 = ipaddress.ip_network(f"{scanned_ip}/16", strict=False)
-            for rip in real_ips:
-                if ipaddress.ip_address(rip) in scanned_net16:
-                    return {
-                        "status": "SUBNET_MATCH_16",
-                        "is_vpn": False,
-                        "is_cdn": is_current_cdn or has_cdn_domains,
-                        "confidence": "MEDIUM",
-                        "real_ips": real_ips,
-                        "note": f"Совпадает /16 подсеть ({rip})",
-                        "tls_version": tls_version,
-                    }
-        except Exception:
-            pass
-
-        # 4. Known Owner ASN match (anycast/multi-DC legit infra)
-        if target_asn and owner_asns and target_asn in owner_asns:
-            return {
-                "status": "ASN_MATCH",
-                "is_vpn": False,
-                "is_cdn": is_current_cdn or has_cdn_domains or (target_asn in CDN_ASNS),
-                "confidence": "NONE",
-                "real_ips": real_ips,
-                "note": f"IP принадлежит владельцу домена (AS{target_asn})",
-                "tls_version": tls_version,
-            }
-
-        # 5. CDN Edge Node check (only legit if ASN is actually a CDN or unknown; spoofing Cloudflare on Hetzner/VPS is Reality!)
-        if has_cdn_domains or is_current_cdn:
-            if target_asn is None or target_asn in CDN_ASNS:
-                return {
-                    "status": "CDN_EDGE_NODE",
-                    "is_vpn": False,
-                    "is_cdn": True,
-                    "confidence": "NONE (CDN)",
-                    "real_ips": real_ips,
-                    "note": "Легитимный узел CDN / Edge (Akamai/Cloudflare/AWS/Fastly)",
-                    "tls_version": tls_version,
-                }
-            # Non-CDN VPS serving a CDN domain -> likely Reality spoofing CDN!
-            if is_tls_valid:
-                return {
-                    "status": "MISMATCH_REALITY",
-                    "is_vpn": True,
-                    "is_cdn": False,
-                    "confidence": "HIGH (TLS 1.3)" if tls_version == "TLSv1.3" else "MEDIUM (TLS 1.2)",
-                    "real_ips": real_ips,
-                    "note": f"ЧУЖОЙ CDN-домен ({domain}) на хостинге AS{target_asn} (не CDN)",
-                    "tls_version": tls_version,
-                }
-
-        if not real_ips:
-            if target_asn and owner_asns and target_asn not in owner_asns and is_tls_valid:
-                return {
-                    "status": "MISMATCH_REALITY",
-                    "is_vpn": True,
-                    "is_cdn": False,
-                    "confidence": "HIGH (TLS 1.3)" if tls_version == "TLSv1.3" else "MEDIUM (TLS 1.2)",
-                    "real_ips": [],
-                    "note": f"ЧУЖОЙ SNI ({domain}) на AS{target_asn} (владелец: {sorted(owner_asns)[:2]})",
-                    "tls_version": tls_version,
-                }
-            return {
-                "status": "DNS_UNRESOLVED",
-                "is_vpn": False,
-                "is_cdn": False,
-                "confidence": "LOW",
-                "real_ips": [],
-                "note": "DNS домена не резолвится в публичные IP",
-                "tls_version": tls_version,
-            }
-
-        # 6. Mismatch -> Reality detection!
-        if is_tls_valid:
-            conf_level = "HIGH (TLS 1.3)" if tls_version == "TLSv1.3" else "MEDIUM (TLS 1.2)"
-            return {
-                "status": "MISMATCH_REALITY",
-                "is_vpn": True,
-                "is_cdn": False,
-                "confidence": conf_level,
-                "real_ips": real_ips,
-                "note": f"ЧУЖОЙ SNI + {tls_version}! DNS: {', '.join(real_ips[:2])} != {scanned_ip}",
-                "tls_version": tls_version,
-            }
+        if str(ip) in comparable_ips:
+            status, note = "DIRECT_MATCH", "Адрес есть в DNS домена"
+        elif not comparable_ips:
+            status, note = "DNS_UNRESOLVED", "DNS-адреса нужного семейства не получены"
+        elif is_cdn:
+            status, note = "CDN_EDGE_NODE", f"Признаки CDN и совпадение с известным CDN ASN AS{target_asn}"
+        elif target_asn in owner_asns:
+            status, note = "ASN_MATCH", f"Адрес в одном из известных ASN домена (AS{target_asn})"
         else:
-            return {
-                "status": "MISMATCH_OTHER",
-                "is_vpn": False,
-                "is_cdn": False,
-                "confidence": f"LOW ({tls_version})",
-                "real_ips": real_ips,
-                "note": f"Несовпадение IP, устаревший TLS={tls_version}",
-                "tls_version": tls_version,
-            }
+            status, note = "DNS_MISMATCH", "Проверяемого адреса нет среди полученных DNS-ответов"
+            if ip.version == 4:
+                for prefix in (24, 16):
+                    network = ipaddress.ip_network(f"{ip}/{prefix}", strict=False)
+                    if any(ipaddress.ip_address(address) in network for address in comparable_ips):
+                        status, note = f"SUBNET_MATCH_{prefix}", f"Совпадает префикс /{prefix}, адрес отличается"
+                        break
+
+        return {
+            "status": status,
+            "is_vpn": False,
+            "is_cdn": is_cdn and status in ("DIRECT_MATCH", "CDN_EDGE_NODE"),
+            "confidence": confidence,
+            "real_ips": resolved,
+            "note": note,
+            "tls_version": tls_version,
+        }
 
     async def check_domain_subnet_match(
         self,
@@ -612,7 +523,7 @@ class RealityScanner:
         target_org: str = "",
         tls_ok: bool = True
     ) -> SubnetMatchInfo:
-        """Determines if the discovered domain legitimately belongs to the scanned IP/subnet/ASN."""
+        """Summarize observed DNS and network affinity."""
         if not tls_ok or not domain or domain in ("Unknown", "Без домена", "Нет ответа TLS", "Нет TLS"):
             return SubnetMatchInfo(
                 is_from_this_subnet=None,
@@ -620,12 +531,8 @@ class RealityScanner:
                 details="Порт 443 не отдает TLS-сертификат или домен отсутствует.",
             )
 
-        affinity = await self.verify_sni_affinity(domain, target_ip, "TLSv1.3", [domain])
-        is_from_sub = None
-        if affinity.get("status") in ("DIRECT_MATCH", "SUBNET_MATCH_24", "SUBNET_MATCH_16") or affinity.get("is_cdn"):
-            is_from_sub = True
-        elif affinity.get("is_vpn"):
-            is_from_sub = False
+        affinity = await self.verify_sni_affinity(domain, target_ip, "TLSv1.3", [domain], target_asn=target_asn)
+        is_from_sub = {"DIRECT_MATCH": True, "DNS_MISMATCH": False}.get(affinity["status"])
 
         return SubnetMatchInfo(
             is_from_this_subnet=is_from_sub,
@@ -667,7 +574,7 @@ class RealityScanner:
             result.port_80_redirect_url = redirect_url
 
             # Step 3: Probe TCP 443 & TCP RTT
-            tcp_ok, tcp_rtt = await self._probe_tcp_connect(ip, https_port)
+            tcp_ok, tcp_rtt, result.tcp_443_status = await self._probe_tcp_connect(ip, https_port)
             result.port_443_open = tcp_ok
             result.tcp_rtt_ms = tcp_rtt
 
@@ -677,12 +584,12 @@ class RealityScanner:
                     result.status = "HTTP_ONLY"
                     result.discovered_domain = f"HTTP: {srv_lbl}" if srv_lbl else "HTTP 80"
                     result.subnet_match_type = "HTTP_ONLY"
-                    result.subnet_match_details = f"Порт 443 закрыт, открыт HTTP 80 ({srv_lbl or 'отвечает'})."
+                    result.subnet_match_details = f"TCP на 443 не установлен. Порт 80 ответил ({srv_lbl})."
                 else:
-                    result.status = "CLOSED"
-                    result.error_message = "Порт закрыт (RST) или не отвечает"
+                    result.status = result.tcp_443_status
+                    result.error_message = "TCP-соединение отклонено" if result.tcp_443_status == "REFUSED" else "TCP-соединение не установлено"
                     result.subnet_match_type = "NO_TLS"
-                    result.subnet_match_details = "Порты 443 и 80 закрыты или недоступны."
+                    result.subnet_match_details = "TCP-соединение не установлено на проверенных портах."
                 result.risk = self.risk_engine.evaluate(
                     ip=ip,
                     sni="none",
@@ -703,6 +610,7 @@ class RealityScanner:
             # Step 4: Perform TLS Handshake (no-SNI first, with multi-stage SNI discovery)
             requested_sni = sni if sni and sni != "auto" else None
             tls_data = await self._probe_tls(ip, https_port, sni=requested_sni)
+            effective_sni = requested_sni
 
             def _extract_domains(td: dict) -> List[str]:
                 doms = []
@@ -745,6 +653,7 @@ class RealityScanner:
                         if probe_doms or probe_res.get("cert_ips"):
                             tls_data = probe_res
                             all_domains = probe_doms
+                            effective_sni = cand_sni
                             result.sent_sni = f"{cand_sni} (fallback)"
                             break
 
@@ -760,6 +669,7 @@ class RealityScanner:
                             if st_doms or st_res.get("cert_ips"):
                                 tls_data = st_res
                                 all_domains = st_doms
+                                effective_sni = st_sni
                                 result.sent_sni = f"{st_sni} (strict-SNI probe)"
                                 break
 
@@ -793,7 +703,7 @@ class RealityScanner:
                     result.subnet_match_type = "HTTP_DEVICE"
                     result.discovered_domain = "MikroTik RouterOS"
                     result.subnet_match_details = "Роутер MikroTik (веб-интерфейс RouterOS на 80 порту)."
-                elif orig_ver == "SSL_ERROR":
+                elif orig_ver == "SSL_ERROR" and "UNRECOGNIZED_NAME" in (result.error_message or "").upper():
                     result.subnet_match_type = "SNI_REQUIRED"
                     if srv_str:
                         result.discovered_domain = f"{srv_str} (нужен SNI)"
@@ -804,6 +714,10 @@ class RealityScanner:
                     else:
                         result.discovered_domain = "Строгий SNI (443)"
                         result.subnet_match_details = "Порт 443 требует точный домен (SNI) для выдачи сертификата."
+                elif orig_ver == "SSL_ERROR":
+                    result.subnet_match_type = "TLS_ERROR"
+                    result.discovered_domain = "Ошибка TLS"
+                    result.subnet_match_details = result.error_message or "Рукопожатие TLS отклонено."
                 elif orig_ver == "TCP_RST":
                     result.subnet_match_type = "TCP_RST"
                     if srv_str:
@@ -822,21 +736,11 @@ class RealityScanner:
                         result.discovered_domain = "Таймаут TLS (443)"
                         result.subnet_match_details = "Порт 443 открыт, но молчит на ClientHello (не-TLS прокси, тарпит или дроп)."
             elif not all_domains:
-                issuer_lower = (result.cert_issuer or "").lower()
-                is_trusted_ca = any(ca in issuer_lower for ca in TRUSTED_CA_ORGS)
-
                 if ip in cert_ips:
-                    # Legitimate IP certificate (e.g., Let's Encrypt short-lived IP cert)
-                    result.status = "LEGIT_HOST"
+                    result.status = "IP_CERT_MATCH"
                     result.discovered_domain = f"{ip} ({result.cert_issuer or 'IP-сертификат'})"
-                    result.is_from_this_subnet = True
                     result.subnet_match_type = "IP_CERT_MATCH"
-                    result.subnet_match_details = (
-                        f"Сертификат ({result.cert_issuer or 'CA'}) выдан напрямую на IP {ip}."
-                        if is_trusted_ca else
-                        f"Самоподписанный сертификат привязан к IP {ip}."
-                    )
-                    result.cert_matches_sni = True
+                    result.subnet_match_details = f"IP {ip} указан в SAN наблюдаемого сертификата."
                 elif tls_data.get("is_no_sni_stub"):
                     result.status = "NO_SNI_STUB"
                     result.discovered_domain = "Без домена"
@@ -845,20 +749,21 @@ class RealityScanner:
                     result.subnet_match_details = f"Заглушка без SNI ({raw_cn or 'invalid'}). Реальный домен не раскрыт."
                     result.cert_matches_sni = False
                 else:
-                    result.status = "SELF_SIGNED_CERT" if (is_self_signed or not is_trusted_ca) else "NO_CERT"
+                    result.status = "SELF_SIGNED_CERT" if is_self_signed else "NO_DOMAIN"
                     result.discovered_domain = raw_cn or (cert_ips[0] if cert_ips else "Без домена")
                     result.is_from_this_subnet = None
                     result.subnet_match_type = "NO_DOMAIN"
                     extra = f", IP в SAN: {cert_ips[0]}" if cert_ips else ""
-                    if is_self_signed or (raw_cn and not result.cert_issuer):
+                    if is_self_signed:
                         result.subnet_match_details = f"Самоподписанный сертификат ({raw_cn or result.cert_issuer or 'без имени'}{extra})."
                     else:
                         result.subnet_match_details = f"Сертификат ({result.cert_issuer or 'без имени'}{extra}) без доменного имени (CN/SAN)."
                     result.cert_matches_sni = False
             else:
-                result.cert_matches_sni = True
                 # Step 5: Evaluate Affinity using verify_sni_affinity
-                primary_dom = extract_primary_domain(result.cert_cn, result.cert_sans)
+                if effective_sni:
+                    result.cert_matches_sni = certificate_matches_name(effective_sni, tls_data.get("dns_names", []))
+                primary_dom = effective_sni.rstrip(".").lower() if result.cert_matches_sni else extract_primary_domain(result.cert_cn, result.cert_sans)
                 result.discovered_domain = primary_dom
 
                 affinity_res = await self.verify_sni_affinity(
@@ -872,35 +777,10 @@ class RealityScanner:
                 result.confidence = affinity_res.get("confidence", "NONE")
                 result.resolved_ips = affinity_res.get("real_ips", [])
 
-                if result.is_vpn:
-                    result.status = "REALITY_VPN"
-                    result.is_from_this_subnet = False
-                    result.subnet_match_type = "ALIEN_FOREIGN"
-                    result.subnet_match_details = affinity_res["note"]
-                elif result.is_cdn:
-                    result.status = "CDN_EDGE"
-                    result.is_from_this_subnet = None
-                    result.subnet_match_type = "CDN_EDGE_NODE"
-                    result.subnet_match_details = affinity_res["note"]
-                elif affinity_res["status"] in ("DIRECT_MATCH", "SUBNET_MATCH_24", "SUBNET_MATCH_16", "ASN_MATCH"):
-                    result.status = "LEGIT_HOST"
-                    result.is_from_this_subnet = True
-                    result.subnet_match_type = affinity_res["status"]
-                    result.subnet_match_details = affinity_res["note"]
-                elif affinity_res["status"] == "DNS_UNRESOLVED":
-                    result.status = "UNRESOLVED_DOMAIN"
-                    result.is_from_this_subnet = None
-                    result.subnet_match_type = "DNS_UNRESOLVED"
-                    result.subnet_match_details = affinity_res["note"]
-                else:
-                    result.status = "OTHER_TLS"
-                    result.is_from_this_subnet = None
-                    result.subnet_match_type = affinity_res["status"]
-                    result.subnet_match_details = affinity_res["note"]
-
-                # Automatically save confirmed Reality VPN into database!
-                if result.is_vpn:
-                    await self._buffer_vpn_record(result)
+                result.status = affinity_res["status"]
+                result.subnet_match_type = result.status
+                result.subnet_match_details = affinity_res["note"]
+                result.is_from_this_subnet = {"DIRECT_MATCH": True, "DNS_MISMATCH": False}.get(result.status)
 
             # Step 6: Risk Evaluation
             result.risk = self.risk_engine.evaluate(
@@ -927,7 +807,7 @@ class RealityScanner:
             return result
 
     async def _buffer_vpn_record(self, result: ScanResult):
-        """Buffer and save confirmed Reality VPN node to SQLite database."""
+        """Save a TLS heuristic match in the candidate history."""
         async with self._db_lock:
             record = {
                 "ip": result.ip,
@@ -937,7 +817,7 @@ class RealityScanner:
                     {
                         "domain": result.discovered_domain,
                         "check": {
-                            "is_vpn": True,
+                            "is_candidate": True,
                             "real_ips": result.resolved_ips,
                             "confidence": result.confidence,
                         }
@@ -945,22 +825,24 @@ class RealityScanner:
                 ]
             }
             self._db_buffer.append(record)
-            if len(self._db_buffer) >= 5:
-                loop = asyncio.get_running_loop()
-                batch = list(self._db_buffer)
-                self._db_buffer.clear()
-                await loop.run_in_executor(None, self.db.save_vpn_batch, batch)
+        if len(self._db_buffer) >= 5:
+            await self.flush_db()
 
     async def flush_db(self):
         """Flush any pending VPN records to database."""
         async with self._db_lock:
-            if self._db_buffer:
-                loop = asyncio.get_running_loop()
-                batch = list(self._db_buffer)
+            if not self._db_buffer:
+                return
+            write_task = asyncio.create_task(asyncio.to_thread(self.db.save_vpn_batch, list(self._db_buffer)))
+            try:
+                await asyncio.shield(write_task)
+            except asyncio.CancelledError:
+                await write_task
                 self._db_buffer.clear()
-                await loop.run_in_executor(None, self.db.save_vpn_batch, batch)
+                raise
+            self._db_buffer.clear()
 
-    async def _probe_tcp_connect(self, ip: str, port: int) -> Tuple[bool, Optional[float]]:
+    async def _probe_tcp_connect(self, ip: str, port: int) -> Tuple[bool, Optional[float], str]:
         """Test simple TCP connect and measure SYN/ACK latency."""
         t0 = time.perf_counter()
         writer = None
@@ -970,9 +852,13 @@ class RealityScanner:
                 timeout=min(self.timeout, 2.5)
             )
             rtt_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-            return True, rtt_ms
-        except Exception:
-            return False, None
+            return True, rtt_ms, "OPEN"
+        except ConnectionRefusedError:
+            return False, None, "REFUSED"
+        except asyncio.TimeoutError:
+            return False, None, "TIMEOUT"
+        except OSError:
+            return False, None, "ERROR"
         finally:
             await _close_writer_quietly(writer)
 
@@ -1018,7 +904,7 @@ class RealityScanner:
             )
             return True, status_code, redirects, redirect_url, server_hdr, title_text
         except Exception:
-            return False, None, False, None, None, None
+            return writer is not None, None, False, None, None, None
         finally:
             await _close_writer_quietly(writer)
 
@@ -1041,21 +927,13 @@ class RealityScanner:
             "error": None,
         }
 
-        ctx = ssl.create_default_context()
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
-        try:
-            ctx.set_alpn_protocols(["h2", "http/1.1"])
-        except Exception:
-            pass
-
         t0 = time.perf_counter()
         writer = None
         eff_timeout = probe_timeout if probe_timeout is not None else self.timeout
         try:
             # Connect with requested SNI (None for ClientHello default fallback)
             reader, writer = await asyncio.wait_for(
-                asyncio.open_connection(ip, port, ssl=ctx, server_hostname=sni),
+                asyncio.open_connection(ip, port, ssl=self._tls_context, server_hostname=sni or ""),
                 timeout=eff_timeout
             )
             data["handshake_rtt_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
@@ -1076,6 +954,7 @@ class RealityScanner:
                     data["cn"] = parsed_cert.get("cn")
                     data["raw_cn"] = parsed_cert.get("raw_cn")
                     data["sans"] = parsed_cert.get("sans", [])
+                    data["dns_names"] = parsed_cert.get("dns_names", [])
                     data["cert_ips"] = parsed_cert.get("cert_ips", [])
                     data["issuer"] = parsed_cert.get("issuer")
                     data["is_self_signed"] = parsed_cert.get("is_self_signed", False)
@@ -1103,49 +982,43 @@ class RealityScanner:
 
     @staticmethod
     def expand_targets(target_spec: str) -> List[str]:
-        """Expands CIDR notation, ASN, single IP, or comma-separated lists into an IP list."""
+        """Expand one IP, hostname, CIDR, or ASN within the shared scan limit."""
         target_spec = target_spec.strip()
-
-        # ASN check (e.g. AS24940 or 24940)
-        clean_asn = target_spec.upper().replace("AS", "").strip()
-        if clean_asn.isdigit() and len(clean_asn) <= 6 and ("." not in target_spec and "/" not in target_spec):
+        if not target_spec:
+            return []
+        clean_asn = target_spec.upper().removeprefix("AS")
+        if clean_asn.isascii() and clean_asn.isdecimal() and len(clean_asn) <= 10:
+            if not 1 <= int(clean_asn) <= 4294967295:
+                return []
             _, prefixes = fetch_asn_prefixes(clean_asn)
-            ips = []
-            for cidr in prefixes:
-                try:
-                    net = ipaddress.ip_network(cidr, strict=False)
-                    for ip in net.hosts():
-                        ips.append(str(ip))
-                except Exception:
-                    pass
-            return ips
-
-        # CIDR check
-        if "/" in target_spec:
+        elif "/" in target_spec:
+            prefixes = [target_spec]
+        else:
             try:
-                net = ipaddress.ip_network(target_spec, strict=False)
-                if net.num_addresses > 65536:
-                    raise ValueError(f"Subnet {target_spec} is too large (>65,536 hosts).")
-                return [str(ip) for ip in net.hosts()]
-            except ValueError as e:
-                logger.error(f"Invalid CIDR {target_spec}: {e}")
+                return [str(ipaddress.ip_address(target_spec))]
+            except ValueError:
+                try:
+                    addresses = socket.gethostbyname_ex(target_spec)[2]
+                    if len(addresses) <= MAX_SCAN_TARGETS:
+                        return list(dict.fromkeys(addresses))
+                except (OSError, UnicodeError):
+                    logger.debug("Не удалось разрешить имя %s", target_spec)
                 return []
 
-        # Single IP check
+        addresses = {}
         try:
-            ipaddress.ip_address(target_spec)
-            return [target_spec]
-        except ValueError:
-            pass
-
-        # Domain fallback
-        try:
-            resolved = socket.gethostbyname_ex(target_spec)
-            return resolved[2]
-        except Exception as e:
-            logger.debug(f"Failed to resolve domain {target_spec}: {e}")
-
-        return [target_spec]
+            for prefix in prefixes:
+                network = ipaddress.ip_network(prefix, strict=False)
+                if network.num_addresses > MAX_SCAN_TARGETS:
+                    raise ValueError(f"Лимит целей — {MAX_SCAN_TARGETS}.")
+                for address in network.hosts():
+                    addresses[str(address)] = None
+                    if len(addresses) > MAX_SCAN_TARGETS:
+                        raise ValueError(f"Лимит целей — {MAX_SCAN_TARGETS}.")
+        except ValueError as exc:
+            logger.error("Не удалось развернуть цели: %s", exc)
+            return []
+        return list(addresses)
 
     async def scan_subnet_generator(
         self,
@@ -1156,35 +1029,41 @@ class RealityScanner:
         shuffle: bool = False,
         on_progress: Optional[Callable[[int, int, ScanResult], None]] = None,
     ) -> AsyncGenerator[ScanResult, None]:
-        """
-        Asynchronously scan a list of targets with concurrency, optional stealth delay,
-        and random shuffling. Yields results as they arrive.
-        """
+        """Yield completed probes using a bounded set of cancellable tasks."""
         scan_ports = ports or [DEFAULT_HTTPS_PORT]
+        total = len(targets) * len(scan_ports)
+        if total > MAX_SCAN_TARGETS:
+            raise ValueError(f"Лимит целей — {MAX_SCAN_TARGETS}.")
         install_proactor_noise_filter()
-        scan_items = [(ip, p) for ip in targets for p in scan_ports]
-
+        items = product(targets, scan_ports)
         if shuffle:
-            random.shuffle(scan_items)
+            shuffled = list(items)
+            random.shuffle(shuffled)
+            items = iter(shuffled)
 
-        total = len(scan_items)
-        completed = 0
-
-        async def worker(ip: str, p: int) -> ScanResult:
+        async def worker(ip: str, port: int) -> ScanResult:
             if delay > 0:
                 await asyncio.sleep(delay * random.uniform(0.7, 1.3))
-            return await self.scan_single_ip(ip, sni=sni, https_port=p)
+            return await self.scan_single_ip(ip, sni=sni, https_port=port)
 
-        tasks = [
-            asyncio.create_task(worker(ip, p))
-            for ip, p in scan_items
-        ]
-
-        for future in asyncio.as_completed(tasks):
-            res = await future
-            completed += 1
-            if on_progress:
-                on_progress(completed, total, res)
-            yield res
-
-        await self.flush_db()
+        tasks = {asyncio.create_task(worker(ip, port)) for ip, port in islice(items, self.concurrency)}
+        completed = 0
+        try:
+            while tasks:
+                done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                for task in done:
+                    tasks.remove(task)
+                    result = task.result()
+                    if result.risk and result.risk.is_reality_candidate:
+                        await self._buffer_vpn_record(result)
+                    completed += 1
+                    if on_progress:
+                        on_progress(completed, total, result)
+                    yield result
+                tasks.update(asyncio.create_task(worker(ip, port)) for ip, port in islice(items, len(done)))
+        finally:
+            for task in tasks:
+                task.cancel()
+            if tasks:
+                await asyncio.gather(*tasks, return_exceptions=True)
+            await self.flush_db()

@@ -8,6 +8,8 @@ from typing import Dict, List, Set
 # Default scan settings
 DEFAULT_TIMEOUT = 3.5  # seconds
 DEFAULT_CONCURRENCY = 64
+MAX_CONCURRENCY = 256
+MAX_SCAN_TARGETS = 65_536
 DEFAULT_HTTPS_PORT = 443
 DEFAULT_HTTP_PORT = 80
 
@@ -203,5 +205,6 @@ WEIGHTS = {
 # Subnet Doom Statuses
 SUBNET_STATUS_DOOMED = "DOOMED"   # Пизда подсети (высокий риск блокировки)
 SUBNET_STATUS_WARNING = "WARNING" # Под угрозой (есть аномалии)
+SUBNET_STATUS_INSUFFICIENT = "INSUFFICIENT_DATA"
 SUBNET_STATUS_CLEAN = "CLEAN"     # Чистая / безопасная подсеть
 

@@ -1,10 +1,11 @@
 """
 SQLite Database manager for RealityChecker.
-Manages verified Reality/VPN servers, persistence, search, and check-fixed auditing.
+Stores observations, search and repeat-check results.
 Compatible with v1 reality_vpn_servers.db.
 """
 
 import asyncio
+from contextlib import closing
 from datetime import datetime
 import os
 import sqlite3
@@ -76,57 +77,32 @@ class RealityDatabase:
         return total, active
 
     def save_vpn_batch(self, records: List[dict]):
-        """Save a batch of confirmed VPN/Reality nodes to the database."""
-        if not records:
-            return
-
-        conn = self._get_connection()
-        cur = conn.cursor()
-        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-        for item in records:
-            ip = item["ip"]
-            port = item["port"]
-            tls_ver = item["tls_version"]
-
-            for d_info in item.get("checks", []):
-                chk = d_info.get("check", {})
-                if not chk.get("is_vpn"):
-                    continue
-
-                domain = d_info["domain"]
-                real_ips = chk.get("real_ips", [])
-                real_ips_str = ",".join(real_ips) if isinstance(real_ips, list) else str(real_ips)
-                confidence = chk.get("confidence", "HIGH")
-
-                cur.execute("""
-                    SELECT hits FROM vpn_servers 
-                    WHERE ip = ? AND port = ? AND domain = ?
-                """, (ip, port, domain))
-                row = cur.fetchone()
-
-                if row is None:
-                    cur.execute("""
-                        INSERT INTO vpn_servers 
-                        (ip, port, domain, tls_version, confidence, real_dns_ips, is_active, hits, last_status, first_seen, last_seen, last_checked)
-                        VALUES (?, ?, ?, ?, ?, ?, 1, 1, 'REALITY_ACTIVE', ?, ?, ?)
-                    """, (ip, port, domain, tls_ver, confidence, real_ips_str, now_str, now_str, now_str))
-                else:
-                    cur.execute("""
-                        UPDATE vpn_servers 
-                        SET hits = hits + 1,
-                            is_active = 1,
-                            last_status = 'REALITY_ACTIVE',
-                            tls_version = ?,
-                            confidence = ?,
-                            real_dns_ips = ?,
-                            last_seen = ?,
-                            last_checked = ?
-                        WHERE ip = ? AND port = ? AND domain = ?
-                    """, (tls_ver, confidence, real_ips_str, now_str, now_str, ip, port, domain))
-
-        conn.commit()
-        conn.close()
+        """Persist new observations and retain compatibility with legacy records."""
+        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with closing(self._get_connection()) as conn, conn:
+            for item in records:
+                for observation in item.get("checks", []):
+                    check = observation.get("check", {})
+                    if not (check.get("is_candidate") or check.get("is_vpn")):
+                        continue
+                    status = "REALITY_CANDIDATE" if check.get("is_candidate") else "REALITY_ACTIVE"
+                    addresses = check.get("real_ips", [])
+                    conn.execute("""
+                        INSERT INTO vpn_servers
+                        (ip, port, domain, tls_version, confidence, real_dns_ips, is_active, hits,
+                         last_status, first_seen, last_seen, last_checked)
+                        VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ?)
+                        ON CONFLICT(ip, port, domain) DO UPDATE SET
+                            tls_version = excluded.tls_version, confidence = excluded.confidence,
+                            real_dns_ips = excluded.real_dns_ips, is_active = 1, hits = vpn_servers.hits + 1,
+                            last_status = excluded.last_status, last_seen = excluded.last_seen,
+                            last_checked = excluded.last_checked, fixed_at = NULL
+                    """, (
+                        item["ip"], item["port"], observation["domain"], item["tls_version"],
+                        check.get("confidence", "LOW"),
+                        ",".join(addresses) if isinstance(addresses, list) else str(addresses),
+                        status, now, now, now,
+                    ))
 
     def query_servers(
         self,
@@ -201,7 +177,7 @@ class RealityDatabase:
         cur.execute("SELECT COUNT(DISTINCT ip || ':' || port) FROM vpn_servers WHERE is_active = 1")
         active_hosts = cur.fetchone()[0]
 
-        cur.execute("SELECT COUNT(*) FROM vpn_servers WHERE last_status = 'OFFLINE' OR is_active = 0")
+        cur.execute("SELECT COUNT(*) FROM vpn_servers WHERE is_active = 0 AND (last_status = 'OFFLINE' OR last_status IS NULL)")
         offline_count = cur.fetchone()[0]
 
         cur.execute("SELECT COUNT(*) FROM vpn_servers WHERE last_status = 'FIXED_LEGIT'")
@@ -264,7 +240,11 @@ class RealityDatabase:
         cur = conn.cursor()
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-        if status == "OFFLINE":
+        if status == "INCONCLUSIVE":
+            cur.execute("""
+                UPDATE vpn_servers SET last_checked = ? WHERE ip = ? AND port = ? AND domain = ?
+            """, (now_str, ip, port, domain))
+        elif status == "OFFLINE":
             cur.execute("""
                 UPDATE vpn_servers 
                 SET is_active = 0, last_status = 'OFFLINE', last_checked = ?
@@ -282,12 +262,12 @@ class RealityDatabase:
                 SET is_active = 0, last_status = 'FIXED_LEGIT', last_checked = ?, fixed_at = ?
                 WHERE ip = ? AND port = ? AND domain = ?
             """, (now_str, now_str, ip, port, domain))
-        elif status == "REALITY_ACTIVE":
+        elif status in ("REALITY_ACTIVE", "REALITY_CANDIDATE"):
             cur.execute("""
                 UPDATE vpn_servers 
-                SET is_active = 1, hits = hits + ?, last_status = 'REALITY_ACTIVE', last_seen = ?, last_checked = ?
+                SET is_active = 1, hits = hits + ?, last_status = ?, last_seen = ?, last_checked = ?
                 WHERE ip = ? AND port = ? AND domain = ?
-            """, (hits_inc, now_str, now_str, ip, port, domain))
+            """, (hits_inc, status, now_str, now_str, ip, port, domain))
         elif status == "CHANGED_SNI":
             cur.execute("""
                 UPDATE vpn_servers 
