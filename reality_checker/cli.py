@@ -159,11 +159,17 @@ async def run_cli_scan(args):
 
     def _classify_host(r: ScanResult):
         if not r.port_443_open:
-            return "-", "Закрыт (443)", C_GRAY, "-", "Порт 443 закрыт или недоступен."
-        if not r.tls_version or r.tls_version in ("TIMEOUT", "CLOSED", "SSL_ERROR", "NO_CERT", "FAILED"):
+            if r.port_80_open:
+                return "~", "Только HTTP", C_GRAY, r.discovered_domain or "HTTP 80", r.subnet_match_details
+            return "-", "Закрыт (443)", C_GRAY, "-", "Порты 443 и 80 закрыты или недоступны."
+        if not r.tls_version or r.tls_version in ("TIMEOUT", "CLOSED", "SSL_ERROR", "NO_CERT", "FAILED", "TCP_RST"):
+            if r.subnet_match_type == "HTTP_DEVICE":
+                return "i", "Устройство", C_CYAN, r.discovered_domain, r.subnet_match_details
             if r.subnet_match_type == "SNI_REQUIRED":
-                return "-", "Требует SNI", C_GRAY, "Caddy/Nginx (SNI)", r.subnet_match_details
-            return "-", "Нет TLS", C_GRAY, "Нет ответа TLS", "Порт 443 открыт, но TLS-сертификат не получен."
+                return "~", "Нужен SNI", C_YELLOW, r.discovered_domain, r.subnet_match_details
+            if r.subnet_match_type == "TCP_RST":
+                return "-", "Сброс TLS", C_GRAY, r.discovered_domain, r.subnet_match_details
+            return "-", "Таймаут TLS", C_GRAY, r.discovered_domain, r.subnet_match_details
         if r.is_vpn or r.is_from_this_subnet is False:
             ips_hint = f"DNS: {', '.join(r.resolved_ips[:2])}" if r.resolved_ips else "внешний владелец"
             reason = f"Маскировка под '{r.discovered_domain}' ({ips_hint}, хост в {r.network_info.asn_org if r.network_info else 'чужой сети'})."
@@ -221,43 +227,56 @@ async def run_cli_scan(args):
 
         print("─" * 76)
         print(f" {t_color}{icon}{C_RESET} {C_BOLD}{C_WHITE}{r.ip}{C_RESET}  {C_GRAY}•  {prov}{C_RESET}")
-        if not r.port_443_open:
-            print(f"   {C_BOLD}Вердикт:{C_RESET}  {C_GRAY}Порт 443 закрыт — сервер не отвечает по HTTPS (признаков Reality нет){C_RESET}")
+        if not r.port_443_open and not r.port_80_open:
+            print(f"   {C_BOLD}Вердикт:{C_RESET}  {C_GRAY}Порты 443 и 80 закрыты — сервер не отвечает (признаков Reality нет){C_RESET}")
         else:
             print(f"   {C_BOLD}Вердикт:{C_RESET}  {t_color}{short_type}{C_RESET} {C_CYAN}({dom_lbl}){C_RESET}")
             print(f"   {C_BOLD}Риск:{C_RESET}     {risk_badge}  {C_GRAY}({proto_text}){C_RESET}")
             print(f"   {C_BOLD}Причина:{C_RESET}  {reason}")
         print("─" * 76)
     else:
+        active_ip_hosts = [r for r in results if r.port_443_open or r.port_80_open]
+        no_cert_443 = sum(1 for r in results if r.port_443_open and not r.tls_version)
+        http_only_cnt = sum(1 for r in results if not r.port_443_open and r.port_80_open)
+        offline_cnt = len(results) - len(active_ip_hosts)
+
         v_color = C_RED if verdict.status == "DOOMED" else (C_YELLOW if verdict.status == "WARNING" else C_GREEN)
         print("═" * 78)
         print(f" {v_color}{C_BOLD}ВЕРДИКТ: {verdict.title}{C_RESET}")
         print(f" {C_GRAY}{verdict.explanation}{C_RESET}")
         print(
             f" Проверено: {C_BOLD}{summary['total_scanned']}{C_RESET}  •  "
-            f"HTTPS (443): {C_GREEN}{C_BOLD}{active}{C_RESET}  •  "
-            f"VLESS-Reality: {C_RED}{C_BOLD}{alien}{C_RESET}  •  "
-            f"Родных: {C_GREEN}{C_BOLD}{native}{C_RESET}  •  "
-            f"Время: {elapsed}с"
+            f"Активных: {C_BOLD}{len(active_ip_hosts)}{C_RESET} "
+            f"(TLS: {C_GREEN}{active}{C_RESET}, Без серт.: {C_YELLOW}{no_cert_443}{C_RESET}, HTTP: {http_only_cnt})  •  "
+            f"Reality: {C_RED}{C_BOLD}{alien}{C_RESET}  •  "
+            f"Родных: {C_GREEN}{native}{C_RESET}  •  "
+            f"Оффлайн: {offline_cnt}  •  {elapsed}с"
         )
         print("═" * 78)
 
-        tls_hosts = [r for r in results if r.port_443_open and r.tls_version]
-        no_tls_hosts = [r for r in results if r.port_443_open and not r.tls_version]
-        sni_req_cnt = sum(1 for r in no_tls_hosts if r.subnet_match_type == "SNI_REQUIRED")
-        timeout_cnt = len(no_tls_hosts) - sni_req_cnt
-
-        display_hosts = [r for r in results if r.port_443_open] if args.verbose else tls_hosts
+        display_hosts = list(results) if args.verbose else active_ip_hosts
         if display_hosts:
-            # Put VLESS-Reality and highest-risk hosts at the top
+            def _sort_bucket(x: ScanResult) -> int:
+                if x.is_vpn or x.is_from_this_subnet is False:
+                    return 0
+                if x.port_443_open and x.tls_version:
+                    return 1
+                if x.subnet_match_type in ("HTTP_DEVICE", "SNI_REQUIRED"):
+                    return 2
+                if x.port_443_open:
+                    return 3
+                if x.port_80_open:
+                    return 4
+                return 5
+
             display_hosts.sort(
                 key=lambda x: (
-                    0 if (x.is_vpn or x.is_from_this_subnet is False) else (1 if x.tls_version else 2),
+                    _sort_bucket(x),
                     -(x.risk.ban_risk_score if x.risk else 0.0),
-                    x.ip,
+                    tuple(int(p) for p in x.ip.split(".")) if x.ip.replace(".", "").isdigit() else (x.ip,),
                 )
             )
-            print(f"\n {C_BOLD}{'IP адрес':<16} {'Вердикт':<18} {'Домен / Сертификат':<28} {'Риск':<13} {'80'}{C_RESET}")
+            print(f"\n {C_BOLD}{'IP адрес':<16} {'Вердикт':<18} {'Домен / Сервис':<28} {'Риск':<13} {'80'}{C_RESET}")
             print(" " + "─" * 76)
             risk_ru_map = {"LOW": "НИЗК", "MODERATE": "СРЕД", "HIGH": "ВЫС", "CRITICAL": "КРИТ"}
             for r in display_hosts:
@@ -270,18 +289,11 @@ async def run_cli_scan(args):
                 type_col = f"{icon} {short_type}"
                 print(f" {C_BOLD}{r.ip:<16}{C_RESET} {t_color}{type_col:<18}{C_RESET} {C_CYAN}{dom_trim:<28}{C_RESET} {r_col}{risk_short:<13}{C_RESET} {_format_p80_short(r)}")
 
-        if no_tls_hosts and not args.verbose:
-            parts = []
-            if timeout_cnt:
-                parts.append(f"таймаут TLS: {timeout_cnt}")
-            if sni_req_cnt:
-                parts.append(f"требуют точный SNI: {sni_req_cnt}")
-            print(f"\n {C_GRAY}Скрыто хостов (порт 443 без сертификата): {len(no_tls_hosts)} ({', '.join(parts)}) • показать всё: -v{C_RESET}")
-        elif display_hosts and not args.verbose:
-            print(f"\n {C_GRAY}Для полных TLS/DNS/RTT деталей добавьте флаг -v{C_RESET}")
+        if not args.verbose and display_hosts:
+            print(f"\n {C_GRAY}Показаны все активные IP ({len(display_hosts)} из {len(results)}). Детали TLS/DNS/RTT или закрытые IP: -v{C_RESET}")
 
     # Verbose technical dump only when requested via -v
-    active_hosts = [r for r in results if r.port_443_open]
+    active_hosts = [r for r in results if r.port_443_open or r.port_80_open]
     if args.verbose and active_hosts:
         print(f"\n{C_CYAN}{C_BOLD}ТЕХНИЧЕСКАЯ ДЕТАЛИЗАЦИЯ (-v):{C_RESET}")
         for r in active_hosts:

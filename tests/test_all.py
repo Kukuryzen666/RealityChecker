@@ -208,10 +208,10 @@ class TestScannerTargets(unittest.TestCase):
             async def fake_net_info(ip):
                 return IPNetworkInfo(ip=ip, subnet_24="95.85.235.0/24", asn=213887, asn_org="WAIcore Ltd", country="Czechia", is_hosting=True, hosting_risk_factor=0.85)
             async def fake_port80(ip, port):
-                return False, None, False, None
+                return False, None, False, None, None, None
             async def fake_tcp(ip, port):
                 return True, 50.0
-            async def fake_tls(ip, port, sni):
+            async def fake_tls(ip, port, sni, probe_timeout=None):
                 if sni is None:
                     return {"version": "TLSv1.3", "alpn": "h2", "cipher": "TLS_AES_256_GCM_SHA384", "cn": None, "raw_cn": "invalid2.invalid", "sans": [], "issuer": "invalid2.invalid", "is_no_sni_stub": True, "handshake_rtt_ms": 110.0, "http_status": None, "http_server": None, "error": None}
                 return {"version": "TLSv1.3", "alpn": "h2", "cipher": "TLS_AES_256_GCM_SHA384", "cn": "google-analytics.com", "raw_cn": "*.google-analytics.com", "sans": ["google-analytics.com"], "issuer": "Google Trust Services", "is_no_sni_stub": False, "handshake_rtt_ms": 120.0, "http_status": None, "http_server": None, "error": None}
@@ -264,10 +264,10 @@ class TestScannerTargets(unittest.TestCase):
             async def fake_net_info(ip):
                 return IPNetworkInfo(ip=ip, subnet_24="213.176.78.0/24", asn=213887, asn_org="WAIcore Ltd", country="Germany", is_hosting=True, hosting_risk_factor=0.85)
             async def fake_port80(ip, port):
-                return True, 301, True, f"https://{ip}/"
+                return True, 301, True, f"https://{ip}/", "nginx", None
             async def fake_tcp(ip, port):
                 return True, 45.0
-            async def fake_tls(ip, port, sni):
+            async def fake_tls(ip, port, sni, probe_timeout=None):
                 return {"version": "TLSv1.3", "alpn": "h2", "cipher": "TLS_AES_256_GCM_SHA384", "cn": None, "raw_cn": None, "sans": [], "cert_ips": ["213.176.78.149"], "issuer": "Let's Encrypt", "is_self_signed": False, "is_no_sni_stub": False, "handshake_rtt_ms": 95.0, "http_status": None, "http_server": None, "error": None}
             scanner.asn_resolver.get_network_info = fake_net_info
             scanner._probe_port_80 = fake_port80
@@ -279,6 +279,68 @@ class TestScannerTargets(unittest.TestCase):
             self.assertEqual(res.subnet_match_type, "IP_CERT_MATCH")
             self.assertFalse(res.is_vpn)
             self.assertLessEqual(res.risk.ban_risk_score, 20.0)
+
+    def test_ptr_sni_fallback_discovers_hidden_domain_and_fingerprints_non_tls(self):
+        import tempfile, os
+        from reality_checker.db import RealityDatabase
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db = RealityDatabase(os.path.join(tmpdir, "test.db"))
+            scanner = RealityScanner(db=db)
+
+            # Case 1: Strict SNI Caddy host where PTR reveals the actual cert
+            async def fake_net_ptr(ip):
+                return IPNetworkInfo(ip=ip, subnet_24="213.176.78.0/24", asn=213887, asn_org="WAIcore Ltd", country="Germany", ptr="node.demo-host.net", is_hosting=True, hosting_risk_factor=0.85, ptr_vps_leak=False)
+            async def fake_port80_caddy(ip, port):
+                return True, 308, True, f"https://{ip}/", "Caddy", None
+            async def fake_tcp_ok(ip, port):
+                return True, 40.0
+            async def fake_tls_ptr(ip, port, sni, probe_timeout=None):
+                if sni == "node.demo-host.net":
+                    return {"version": "TLSv1.3", "alpn": "h2", "cipher": "TLS_AES_256_GCM_SHA384", "cn": "node.demo-host.net", "raw_cn": "node.demo-host.net", "sans": ["node.demo-host.net"], "cert_ips": [], "issuer": "Let's Encrypt", "is_self_signed": False, "is_no_sni_stub": False, "handshake_rtt_ms": 90.0, "http_status": None, "http_server": None, "error": None}
+                return {"version": "SSL_ERROR", "alpn": None, "cipher": None, "cn": None, "raw_cn": None, "sans": [], "cert_ips": [], "issuer": None, "is_self_signed": False, "is_no_sni_stub": False, "handshake_rtt_ms": None, "http_status": None, "http_server": None, "error": "SSL Error: internal error"}
+            async def fake_resolve_ptr(dom):
+                return ["213.176.78.169"]
+
+            scanner.asn_resolver.get_network_info = fake_net_ptr
+            scanner._probe_port_80 = fake_port80_caddy
+            scanner._probe_tcp_connect = fake_tcp_ok
+            scanner._probe_tls = fake_tls_ptr
+            scanner.resolve_domain_async = fake_resolve_ptr
+
+            res_ptr = asyncio.run(scanner.scan_single_ip("213.176.78.169"))
+            self.assertEqual(res_ptr.discovered_domain, "node.demo-host.net")
+            self.assertTrue(res_ptr.is_from_this_subnet)
+
+            # Case 2: Strict SNI Caddy host without matching SNI -> identifies Caddy (нужен SNI)
+            async def fake_net_vps(ip):
+                return IPNetworkInfo(ip=ip, subnet_24="213.176.78.0/24", asn=213887, asn_org="WAIcore Ltd", country="Germany", ptr="instance1.waicore.network", is_hosting=True, hosting_risk_factor=0.85, ptr_vps_leak=True)
+            async def fake_tls_err(ip, port, sni, probe_timeout=None):
+                return {"version": "SSL_ERROR", "alpn": None, "cipher": None, "cn": None, "raw_cn": None, "sans": [], "cert_ips": [], "issuer": None, "is_self_signed": False, "is_no_sni_stub": False, "handshake_rtt_ms": None, "http_status": None, "http_server": None, "error": "SSL Error"}
+
+            scanner.asn_resolver.get_network_info = fake_net_vps
+            scanner._probe_tls = fake_tls_err
+            res_caddy = asyncio.run(scanner.scan_single_ip("213.176.78.105"))
+            self.assertEqual(res_caddy.subnet_match_type, "SNI_REQUIRED")
+            self.assertIn("Caddy", res_caddy.discovered_domain)
+
+            # Case 3: MikroTik RouterOS detection on port 80
+            async def fake_port80_mt(ip, port):
+                return True, 200, False, None, None, "RouterOS"
+            scanner._probe_port_80 = fake_port80_mt
+            res_mt = asyncio.run(scanner.scan_single_ip("213.176.78.27"))
+            self.assertEqual(res_mt.subnet_match_type, "HTTP_DEVICE")
+            self.assertEqual(res_mt.discovered_domain, "MikroTik RouterOS")
+
+            # Case 4: Port 443 closed + Port 80 open -> HTTP_ONLY
+            async def fake_tcp_closed(ip, port):
+                return False, None
+            async def fake_port80_only(ip, port):
+                return True, 404, False, None, "nginx", "404 Not Found"
+            scanner._probe_tcp_connect = fake_tcp_closed
+            scanner._probe_port_80 = fake_port80_only
+            res_http = asyncio.run(scanner.scan_single_ip("213.176.78.238"))
+            self.assertEqual(res_http.subnet_match_type, "HTTP_ONLY")
+            self.assertIn("nginx", res_http.discovered_domain)
 
 
 class TestExporter(unittest.TestCase):

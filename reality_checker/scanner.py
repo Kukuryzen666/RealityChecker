@@ -314,6 +314,8 @@ class ScanResult:
     http_status_443: Optional[int] = None
     http_server_443: Optional[str] = None
     http_status_80: Optional[int] = None
+    http_server_80: Optional[str] = None
+    http_title_80: Optional[str] = None
     port_80_redirects: bool = False
     port_80_redirect_url: Optional[str] = None
 
@@ -656,9 +658,11 @@ class RealityScanner:
             result.network_info = network_info
 
             # Step 2: Probe TCP 80
-            port_80_open, port_80_status, port_80_redirects, redirect_url = await self._probe_port_80(ip, http_port)
+            port_80_open, port_80_status, port_80_redirects, redirect_url, http_srv_80, http_ttl_80 = await self._probe_port_80(ip, http_port)
             result.port_80_open = port_80_open
             result.http_status_80 = port_80_status
+            result.http_server_80 = http_srv_80
+            result.http_title_80 = http_ttl_80
             result.port_80_redirects = port_80_redirects
             result.port_80_redirect_url = redirect_url
 
@@ -668,10 +672,17 @@ class RealityScanner:
             result.tcp_rtt_ms = tcp_rtt
 
             if not tcp_ok:
-                result.status = "CLOSED"
-                result.error_message = "Порт закрыт (RST) или не отвечает"
-                result.subnet_match_type = "NO_TLS"
-                result.subnet_match_details = "Порт 443 закрыт или недоступен."
+                if port_80_open:
+                    srv_lbl = http_srv_80 or http_ttl_80 or f"HTTP {port_80_status or ''}".strip()
+                    result.status = "HTTP_ONLY"
+                    result.discovered_domain = f"HTTP: {srv_lbl}" if srv_lbl else "HTTP 80"
+                    result.subnet_match_type = "HTTP_ONLY"
+                    result.subnet_match_details = f"Порт 443 закрыт, открыт HTTP 80 ({srv_lbl or 'отвечает'})."
+                else:
+                    result.status = "CLOSED"
+                    result.error_message = "Порт закрыт (RST) или не отвечает"
+                    result.subnet_match_type = "NO_TLS"
+                    result.subnet_match_details = "Порты 443 и 80 закрыты или недоступны."
                 result.risk = self.risk_engine.evaluate(
                     ip=ip,
                     sni="none",
@@ -689,7 +700,7 @@ class RealityScanner:
                 )
                 return result
 
-            # Step 4: Perform TLS Handshake (no-SNI first, with smart fallback probe for stub/SSL_ERROR)
+            # Step 4: Perform TLS Handshake (no-SNI first, with multi-stage SNI discovery)
             requested_sni = sni if sni and sni != "auto" else None
             tls_data = await self._probe_tls(ip, https_port, sni=requested_sni)
 
@@ -704,28 +715,53 @@ class RealityScanner:
 
             all_domains = _extract_domains(tls_data)
 
-            # If no-SNI triggered a dummy stub (e.g. Google's invalid2.invalid / No SNI) or SSL_ERROR or empty domains,
-            # probe once with a domain from HTTP 80 redirect (if any) or neutral probe-test-sni.org.
-            if requested_sni is None and (
-                tls_data.get("is_no_sni_stub")
-                or tls_data.get("version") == "SSL_ERROR"
-                or (tls_data.get("version") in ("TLSv1.2", "TLSv1.3") and not all_domains and not tls_data.get("cert_ips"))
-            ):
-                probe_sni = "probe-test-sni.org"
-                if redirect_url:
-                    try:
-                        from urllib.parse import urlparse
-                        redir_host = urlparse(redirect_url).hostname
-                        if redir_host and is_valid_domain(redir_host):
-                            probe_sni = redir_host
-                    except Exception:
-                        pass
-                fallback_probe = await self._probe_tls(ip, https_port, sni=probe_sni)
-                fallback_domains = _extract_domains(fallback_probe)
-                if fallback_domains:
-                    tls_data = fallback_probe
-                    all_domains = fallback_domains
-                    result.sent_sni = f"{probe_sni} (fallback после No-SNI)"
+            # Smart fallback probing when no-SNI fails or yields only a stub/empty cert
+            if requested_sni is None and not all_domains and not tls_data.get("cert_ips"):
+                need_fallback = (
+                    tls_data.get("is_no_sni_stub")
+                    or tls_data.get("version") in ("SSL_ERROR", "TIMEOUT", "TCP_RST")
+                    or (tls_data.get("version") in ("TLSv1.2", "TLSv1.3"))
+                )
+                if need_fallback:
+                    candidates: List[str] = []
+                    if redirect_url:
+                        try:
+                            from urllib.parse import urlparse
+                            redir_host = urlparse(redirect_url).hostname
+                            if redir_host and is_valid_domain(redir_host):
+                                candidates.append(redir_host)
+                        except Exception:
+                            pass
+                    if network_info.ptr and not network_info.ptr_vps_leak and is_valid_domain(network_info.ptr):
+                        if network_info.ptr not in candidates:
+                            candidates.append(network_info.ptr)
+                    if tls_data.get("version") in ("SSL_ERROR", "TLSv1.2", "TLSv1.3") or tls_data.get("is_no_sni_stub"):
+                        if "probe-test-sni.org" not in candidates:
+                            candidates.append("probe-test-sni.org")
+
+                    for cand_sni in candidates:
+                        probe_res = await self._probe_tls(ip, https_port, sni=cand_sni, probe_timeout=min(self.timeout, 2.0))
+                        probe_doms = _extract_domains(probe_res)
+                        if probe_doms or probe_res.get("cert_ips"):
+                            tls_data = probe_res
+                            all_domains = probe_doms
+                            result.sent_sni = f"{cand_sni} (fallback)"
+                            break
+
+                    # If still SNI_REQUIRED (SSL_ERROR), test top strict-SNI Reality targets concurrently
+                    if not all_domains and not tls_data.get("cert_ips") and tls_data.get("version") == "SSL_ERROR":
+                        strict_snis = ["www.microsoft.com", "www.cloudflare.com", "dl.google.com"]
+                        strict_probes = await asyncio.gather(*[
+                            self._probe_tls(ip, https_port, sni=st_sni, probe_timeout=min(self.timeout, 1.8))
+                            for st_sni in strict_snis
+                        ])
+                        for st_sni, st_res in zip(strict_snis, strict_probes):
+                            st_doms = _extract_domains(st_res)
+                            if st_doms or st_res.get("cert_ips"):
+                                tls_data = st_res
+                                all_domains = st_doms
+                                result.sent_sni = f"{st_sni} (strict-SNI probe)"
+                                break
 
             result.tls_version = tls_data.get("version")
             result.alpn = tls_data.get("alpn")
@@ -743,21 +779,48 @@ class RealityScanner:
             raw_cn = tls_data.get("raw_cn")
             is_self_signed = tls_data.get("is_self_signed", False)
 
-            if not result.tls_version or result.tls_version in ("TIMEOUT", "CLOSED", "SSL_ERROR", "NO_CERT", "FAILED"):
+            if not result.tls_version or result.tls_version in ("TIMEOUT", "CLOSED", "SSL_ERROR", "NO_CERT", "FAILED", "TCP_RST"):
                 orig_ver = result.tls_version or "TIMEOUT"
                 result.status = orig_ver
                 result.tls_version = None
-                result.discovered_domain = "Нет ответа TLS"
                 result.is_from_this_subnet = None
-                if orig_ver == "SSL_ERROR":
+                result.cert_matches_sni = False
+
+                title_lower = (http_ttl_80 or "").lower()
+                srv_str = http_srv_80 or ""
+                if "routeros" in title_lower or "mikrotik" in title_lower:
+                    result.status = "DEVICE_ROUTER"
+                    result.subnet_match_type = "HTTP_DEVICE"
+                    result.discovered_domain = "MikroTik RouterOS"
+                    result.subnet_match_details = "Роутер MikroTik (веб-интерфейс RouterOS на 80 порту)."
+                elif orig_ver == "SSL_ERROR":
                     result.subnet_match_type = "SNI_REQUIRED"
-                    result.subnet_match_details = "Сервер отклоняет подключение без точного SNI (Caddy/Nginx)."
+                    if srv_str:
+                        result.discovered_domain = f"{srv_str} (нужен SNI)"
+                        result.subnet_match_details = f"Сервер {srv_str} (HTTP 80: {port_80_status or 'закрыт'}); 443 отклоняет чужой/пустой SNI."
+                    elif http_ttl_80:
+                        result.discovered_domain = f"{http_ttl_80} (нужен SNI)"
+                        result.subnet_match_details = f"HTTP 80: {http_ttl_80}; порт 443 требует точный домен (SNI)."
+                    else:
+                        result.discovered_domain = "Строгий SNI (443)"
+                        result.subnet_match_details = "Порт 443 требует точный домен (SNI) для выдачи сертификата."
+                elif orig_ver == "TCP_RST":
+                    result.subnet_match_type = "TCP_RST"
+                    if srv_str:
+                        result.discovered_domain = f"Сброс TLS / {srv_str}"
+                        result.subnet_match_details = f"Порт 443 сбрасывает TLS (RST); на 80 порту отвечает {srv_str} ({port_80_status})."
+                    else:
+                        result.discovered_domain = "Сброс TLS (TCP RST)"
+                        result.subnet_match_details = "Порт 443 принимает TCP и сразу сбрасывает TLS (не-TLS сервис или анти-сканер)."
                 else:
                     result.subnet_match_type = "NO_TLS"
-                    result.subnet_match_details = (
-                        "Порт 443 открыт, но TLS-рукопожатие не вернуло валидный сертификат (таймаут или сброс)."
-                    )
-                result.cert_matches_sni = False
+                    if srv_str or http_ttl_80:
+                        hint = srv_str or http_ttl_80
+                        result.discovered_domain = f"Таймаут TLS / {hint}"
+                        result.subnet_match_details = f"Порт 443 молчит на TLS; на 80 порту отвечает {hint} ({port_80_status})."
+                    else:
+                        result.discovered_domain = "Таймаут TLS (443)"
+                        result.subnet_match_details = "Порт 443 открыт, но молчит на ClientHello (не-TLS прокси, тарпит или дроп)."
             elif not all_domains:
                 issuer_lower = (result.cert_issuer or "").lower()
                 is_trusted_ca = any(ca in issuer_lower for ca in TRUSTED_CA_ORGS)
@@ -913,19 +976,19 @@ class RealityScanner:
         finally:
             await _close_writer_quietly(writer)
 
-    async def _probe_port_80(self, ip: str, port: int) -> Tuple[bool, Optional[int], bool, Optional[str]]:
-        """Check port 80 and whether it returns an HTTP redirect to HTTPS."""
+    async def _probe_port_80(self, ip: str, port: int) -> Tuple[bool, Optional[int], bool, Optional[str], Optional[str], Optional[str]]:
+        """Check port 80 for HTTP status, HTTPS redirect, Server banner, and HTML title."""
         writer = None
         try:
             reader, writer = await asyncio.wait_for(
                 asyncio.open_connection(ip, port),
                 timeout=min(self.timeout, 2.0)
             )
-            req = f"HEAD / HTTP/1.1\r\nHost: {ip}\r\nUser-Agent: Mozilla/5.0\r\nConnection: close\r\n\r\n"
+            req = f"GET / HTTP/1.1\r\nHost: {ip}\r\nUser-Agent: Mozilla/5.0\r\nConnection: close\r\n\r\n"
             writer.write(req.encode("ascii"))
             await writer.drain()
 
-            raw_resp = await asyncio.wait_for(reader.read(1024), timeout=1.5)
+            raw_resp = await asyncio.wait_for(reader.read(2048), timeout=1.5)
             resp_text = raw_resp.decode("utf-8", errors="ignore")
             status_code = None
             status_match = re.search(r"HTTP/\d\.\d\s+(\d{3})", resp_text)
@@ -933,22 +996,34 @@ class RealityScanner:
                 status_code = int(status_match.group(1))
 
             redirect_url = None
-            loc_match = re.search(r"Location:\s*([^\r\n]+)", resp_text, re.IGNORECASE)
+            loc_match = re.search(r"^Location:\s*([^\r\n]+)", resp_text, re.IGNORECASE | re.MULTILINE)
             if loc_match:
                 redirect_url = loc_match.group(1).strip()
+
+            server_hdr = None
+            srv_match = re.search(r"^Server:\s*([^\r\n]+)", resp_text, re.IGNORECASE | re.MULTILINE)
+            if srv_match:
+                server_hdr = srv_match.group(1).strip().split("/")[0].split(" ")[0][:24]
+
+            title_text = None
+            ttl_match = re.search(r"<title[^>]*>(.*?)</title>", resp_text, re.IGNORECASE | re.DOTALL)
+            if ttl_match:
+                clean_title = re.sub(r"\s+", " ", ttl_match.group(1)).strip()
+                if clean_title and not clean_title.startswith("301 ") and not clean_title.startswith("308 "):
+                    title_text = clean_title[:36]
 
             redirects = bool(
                 status_code in (301, 302, 307, 308) and
                 redirect_url and redirect_url.lower().startswith("https://")
             )
-            return True, status_code, redirects, redirect_url
+            return True, status_code, redirects, redirect_url, server_hdr, title_text
         except Exception:
-            return False, None, False, None
+            return False, None, False, None, None, None
         finally:
             await _close_writer_quietly(writer)
 
-    async def _probe_tls(self, ip: str, port: int, sni: Optional[str]) -> dict:
-        """Perform TLS handshake with or without SNI, and extract cert info (from v1)."""
+    async def _probe_tls(self, ip: str, port: int, sni: Optional[str], probe_timeout: Optional[float] = None) -> dict:
+        """Perform TLS handshake with or without SNI, and extract cert info."""
         data = {
             "version": None,
             "alpn": None,
@@ -976,11 +1051,12 @@ class RealityScanner:
 
         t0 = time.perf_counter()
         writer = None
+        eff_timeout = probe_timeout if probe_timeout is not None else self.timeout
         try:
-            # v1 connects with server_hostname=None for ClientHello fallback
+            # Connect with requested SNI (None for ClientHello default fallback)
             reader, writer = await asyncio.wait_for(
                 asyncio.open_connection(ip, port, ssl=ctx, server_hostname=sni),
-                timeout=self.timeout
+                timeout=eff_timeout
             )
             data["handshake_rtt_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
 
@@ -1014,8 +1090,11 @@ class RealityScanner:
         except ConnectionRefusedError:
             data["error"] = "Connection Refused (RST)"
             data["version"] = "CLOSED"
+        except (ConnectionResetError, BrokenPipeError, OSError) as e:
+            data["error"] = f"TCP Reset ({type(e).__name__})"
+            data["version"] = "TCP_RST"
         except Exception as e:
-            data["error"] = str(e)
+            data["error"] = str(e) or type(e).__name__
             data["version"] = "FAILED"
         finally:
             await _close_writer_quietly(writer)

@@ -207,16 +207,22 @@ class ReportExporter:
                 native_badge = '<span style="background:#7f1d1d; color:#fca5a5; padding:4px 8px; border-radius:6px; font-weight:700; font-size:12px;">⚠️ НЕТ (Чужой сайт)</span>'
             elif r.subnet_match_type == "CDN_EDGE_NODE":
                 native_badge = '<span style="background:#1e3a8a; color:#93c5fd; padding:4px 8px; border-radius:6px; font-weight:700; font-size:12px;">🌐 CDN узел</span>'
+            elif r.subnet_match_type == "SNI_REQUIRED":
+                native_badge = '<span style="background:#422006; color:#fbbf24; padding:4px 8px; border-radius:6px; font-weight:700; font-size:12px;">🔒 Нужен SNI</span>'
+            elif r.subnet_match_type == "HTTP_DEVICE":
+                native_badge = '<span style="background:#1e293b; color:#38bdf8; padding:4px 8px; border-radius:6px; font-weight:700; font-size:12px;">📡 Устройство</span>'
+            elif r.subnet_match_type == "HTTP_ONLY":
+                native_badge = '<span style="background:#1e293b; color:#94a3b8; padding:4px 8px; border-radius:6px; font-weight:700; font-size:12px;">🌐 Только HTTP</span>'
             elif r.tls_version:
                 native_badge = '<span style="background:#1e293b; color:#94a3b8; padding:4px 8px; border-radius:6px; font-weight:700; font-size:12px;">ℹ️ Сервер/Панель</span>'
             else:
                 native_badge = '<span style="background:#21262d; color:#8b949e; padding:4px 8px; border-radius:6px; font-weight:700; font-size:12px;">— (Нет TLS)</span>'
 
-            port_443_badge = '443:OK' if (r.port_443_open and r.tls_version) else ('443:TIMEOUT' if r.port_443_open else '443:ЗАКРЫТ')
+            port_443_badge = '443:OK' if (r.port_443_open and r.tls_version) else (f'443:{r.subnet_match_type}' if r.port_443_open else '443:ЗАКРЫТ')
             port_443_color = '#34d399' if (r.port_443_open and r.tls_version) else ('#f59e0b' if r.port_443_open else '#9ca3af')
             port_443_bg = '#065f46' if (r.port_443_open and r.tls_version) else ('#21262d' if r.port_443_open else '#374151')
 
-            domain_color = "#60a5fa" if r.tls_version else "#8b949e"
+            domain_color = "#60a5fa" if (r.tls_version or r.subnet_match_type in ("SNI_REQUIRED", "HTTP_DEVICE", "HTTP_ONLY")) else "#8b949e"
 
             rows_html.append(f"""
             <tr class="table-row">

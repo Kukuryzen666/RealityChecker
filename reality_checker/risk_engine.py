@@ -103,7 +103,7 @@ class BanRiskEngine:
             )
 
         # Check if TLS handshake succeeded or timed out
-        if not tls_version or tls_version in ("TIMEOUT", "CLOSED", "SSL_ERROR", "NO_CERT", "FAILED"):
+        if not tls_version or tls_version in ("TIMEOUT", "CLOSED", "SSL_ERROR", "NO_CERT", "FAILED", "TCP_RST"):
             factors = [
                 RiskFactorDetail(
                     factor_name="tls_handshake",
@@ -439,9 +439,17 @@ class BanRiskEngine:
                     f"Признаков маскировки под VLESS-Reality не выявлено. Узел безопасен."
                 )
             elif silent_tcp_count > 0 and native_count == 0:
+                sni_req_cnt = sum(1 for r in results if getattr(r, "subnet_match_type", "") == "SNI_REQUIRED")
+                other_no_tls = silent_tcp_count - sni_req_cnt
+                detail_parts = []
+                if sni_req_cnt:
+                    detail_parts.append(f"требуют точный SNI: {sni_req_cnt}")
+                if other_no_tls:
+                    detail_parts.append(f"таймаут/сброс TLS: {other_no_tls}")
+                extra_desc = f" ({', '.join(detail_parts)})" if detail_parts else ""
                 explanation = (
-                    f"На проверенных хостах ({silent_tcp_count} шт.) открыт порт 443, но TLS-рукопожатие не отдает сторонних сертификатов. "
-                    f"Чужих маскировочных SNI не выявлено. Риска веерного бана подсети нет."
+                    f"На проверенных хостах ({silent_tcp_count} шт.) открыт порт 443{extra_desc}, "
+                    f"чужих маскировочных SNI не выявлено. Риска веерного бана подсети нет."
                 )
             else:
                 explanation = (

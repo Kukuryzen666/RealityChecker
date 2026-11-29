@@ -2,6 +2,19 @@
 
 All notable changes to **RealityChecker** are documented in this file.
 
+## [v3.1.0] - 2026-11-29
+
+### 🚀 Added
+- **Полная видимость всех активных IP в подсети**: таблица CLI, Web Dashboard (`--web`) и HTML-отчёт теперь показывают все активные хосты с открытым `443` или `80` портом (без скрытия узлов без TLS под общим счётчиком).
+- **Многоступенчатый fallback-подбор SNI**: при ошибке/заглушке без SNI сканер последовательно проверяет домен из HTTP-редиректа, не-VPS PTR-домен, `probe-test-sni.org` и базовый набор строгих SNI (`www.microsoft.com`, `www.cloudflare.com`, `dl.google.com`).
+- **HTTP-фингерпринтинг порта `80` (`GET /`)**: сбор заголовка `Server:` (`Caddy`, `openresty`, `nginx`) и `<title>` (`RouterOS`), выделение роутеров (`HTTP_DEVICE`), строгих SNI-серверов (`SNI_REQUIRED`), сбросов TLS (`TCP_RST`), таймаутов (`NO_TLS`) и хостов с открытым только 80 портом (`HTTP_ONLY`).
+
+### 🔧 Improved & Fixed
+- **Точность разделения `TCP_RST` и `TIMEOUT`**: `ConnectionResetError` / `BrokenPipeError` при TLS-рукопожатии больше не теряются с пустым сообщением об ошибке и не считаются молчаливым таймаутом.
+- **Детализация вердикта и статистики**: сводка CLI разделяет активные хосты на TLS, хосты без сертификата и HTTP-only; `evaluate_subnet_verdict` отдельно учитывает `SNI_REQUIRED` и таймауты/сбросы.
+
+---
+
 ## [v3.0.0] - 2026-11-28
 
 ### 🚀 Added

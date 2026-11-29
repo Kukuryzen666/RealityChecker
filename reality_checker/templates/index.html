@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>RealityChecker v3.0 — Аудит подсетей VLESS-Reality & ASN Сканер</title>
+    <title>RealityChecker v3.1 — Аудит подсетей VLESS-Reality & ASN Сканер</title>
     <style>
         :root {
             --bg: #090d16;
@@ -151,7 +151,7 @@
             <div class="brand">
                 <div class="brand-icon">⚡</div>
                 <div class="brand-title">
-                    <h1>RealityChecker <span class="ver">v3.0</span></h1>
+                    <h1>RealityChecker <span class="ver">v3.1</span></h1>
                     <p>Асинхронный аудит подсетей и ASN на VLESS-Reality маскировку и шанс бана ТСПУ</p>
                 </div>
             </div>
@@ -646,7 +646,7 @@
                 if (scanFilter === 'VPN' && !r.is_candidate && r.subnet_match_type !== 'ALIEN_FOREIGN') return false;
                 if (scanFilter === 'CDN' && r.subnet_match_type !== 'CDN_EDGE_NODE') return false;
                 if (scanFilter === 'LEGIT' && (r.is_from_this_subnet !== true || !r.port_443_open)) return false;
-                if (scanFilter === 'ACTIVE' && (!r.port_443_open || !r.tls_version)) return false;
+                if (scanFilter === 'ACTIVE' && !r.port_443_open && !r.port_80_open) return false;
 
                 return true;
             });
@@ -658,7 +658,7 @@
 
             let html = '';
             filtered.forEach((r, idx) => {
-                let badge = '<span class="badge badge-gray">— Нет TLS</span>';
+                let badge = '<span class="badge badge-gray">— Закрыт</span>';
                 if (r.port_443_open) {
                     if (r.subnet_match_type === 'CDN_EDGE_NODE') {
                         badge = '<span class="badge badge-cdn">🌐 Легитимный CDN</span>';
@@ -666,9 +666,19 @@
                         badge = '<span class="badge badge-native">✓ Родной сайт</span>';
                     } else if (r.is_from_this_subnet === false) {
                         badge = '<span class="badge badge-reality">⚡ ЧУЖОЙ SNI (Reality)</span>';
+                    } else if (r.subnet_match_type === 'SNI_REQUIRED') {
+                        badge = '<span class="badge badge-yellow">🔒 Нужен SNI</span>';
+                    } else if (r.subnet_match_type === 'HTTP_DEVICE') {
+                        badge = '<span class="badge badge-cdn">📡 Устройство</span>';
+                    } else if (r.subnet_match_type === 'TCP_RST') {
+                        badge = '<span class="badge badge-gray">⛔ Сброс TLS (RST)</span>';
                     } else if (r.tls_version) {
                         badge = '<span class="badge badge-yellow">ℹ️ Без домена / Не опр.</span>';
+                    } else {
+                        badge = '<span class="badge badge-gray">⏱ Таймаут TLS</span>';
                     }
+                } else if (r.port_80_open) {
+                    badge = '<span class="badge badge-gray">🌐 Только HTTP</span>';
                 }
 
                 let riskColor = 'var(--green)';
@@ -679,16 +689,21 @@
                     ? '<span class="badge badge-gray">443:ЗАКРЫТ</span>'
                     : (r.tls_version
                         ? '<span class="badge badge-native">443:OK</span>'
-                        : '<span class="badge badge-yellow">443:TIMEOUT</span>');
+                        : `<span class="badge badge-yellow">443:${r.subnet_match_type === 'SNI_REQUIRED' ? 'SNI' : (r.subnet_match_type === 'TCP_RST' ? 'RST' : 'NO-TLS')}</span>`);
+
+                const domText = r.discovered_domain || (r.port_443_open ? 'Нет ответа TLS' : 'Закрыт');
+                const subText = r.tls_version
+                    ? `${r.tls_version} (${r.alpn || 'no alpn'})`
+                    : (r.port_443_open ? (r.http_server_80 || r.subnet_match_type || 'Нет TLS') : (r.port_80_open ? (r.http_server_80 || 'HTTP 80') : 'Порт закрыт'));
 
                 html += `
                 <tr class="clickable" onclick="openModalByIp('${r.ip}')">
                     <td class="mono" style="font-weight:700;">${r.ip}</td>
                     <td>
-                        <div class="mono" style="font-weight:700; color: ${r.tls_version ? 'var(--accent)' : 'var(--text-sub)'};">
-                            ${r.tls_version ? r.discovered_domain : 'Нет ответа TLS'}
+                        <div class="mono" style="font-weight:700; color: ${r.tls_version ? 'var(--accent)' : 'var(--text-main)'};">
+                            ${domText}
                         </div>
-                        <small style="color:var(--text-sub);">${r.tls_version ? r.tls_version + ' (' + (r.alpn || 'no alpn') + ')' : (r.port_443_open ? 'Таймаут рукопожатия' : 'Порт закрыт')}</small>
+                        <small style="color:var(--text-sub);">${subText}</small>
                     </td>
                     <td>${badge}</td>
                     <td>
