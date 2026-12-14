@@ -2,6 +2,20 @@
 
 All notable changes to **Reality** are documented in this file.
 
+## [4.0.0] - 2026-12-14
+
+### Added
+- **Rich terminal interface**: colored diagnostic cards, tables and progress indicators, with `--format auto|rich|plain|json` on the new diagnostic commands. The original CLI also supports `pretty` output.
+- **Live `check` diagnostics**: single IP or host checks, IPv4 `/24` checks with `--with-subnet`, SNI lists from `--sni-file`, and automatic SNI discovery with `--auto-sni`.
+- **Verified SNI database**: `sni_database/` contains 11,947 unique records across 71 country files; 11,847 records include ASN data, representing 727 distinct ASNs.
+- **IP and CIDR dossiers**: `dossier` combines TLS data with live RDAP lookups cached for 24 hours, system traceroute, latency calibration with `calibrate`, and server-side Xray-core and sing-box configuration fragments with `--export-reality`.
+- **Local port inventory**: `ports` and live local dossiers report TCP listeners from the operating system. This is a local listener inventory, not a remote reachability scan.
+
+### Changed
+- **Project renamed from RealityChecker to Reality** and package version set to `4.0.0`. Legacy imports and launchers remain available alongside `python -m reality`.
+
+---
+
 ## [v3.4.0] - 2026-11-29
 
 ### 🎨 Unified design system (CLI · Web Dashboard · HTML-отчёт)
