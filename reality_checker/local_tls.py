@@ -47,8 +47,10 @@ async def connect_service(host, port, timeout):
             raise
 
 
-async def local_tls(host, port, cafile, timeout, server_name=None):
+async def local_tls(host, port, cafile, timeout, server_name=None, *, tls13=False):
     context = ssl.create_default_context(cafile=cafile)
+    if tls13:
+        context.minimum_version = ssl.TLSVersion.TLSv1_3
     context.set_alpn_protocols(["h2", "http/1.1"])
     loop = asyncio.get_running_loop()
     sock, elapsed = await asyncio.wait_for(connect_service(host, port, timeout), timeout)
@@ -101,7 +103,7 @@ def read_cache(cache, host, identity, port):
     return data
 
 
-def service_report(target, port, cafile, timeout, offline, server_name=None):
+def service_report(target, port, cafile, timeout, offline, server_name=None, *, tls13=False):
     host = service_host(target)
     identity = dns_identity(server_name) if server_name is not None else host
     cache = cache_path(host, identity, port)
@@ -111,7 +113,7 @@ def service_report(target, port, cafile, timeout, offline, server_name=None):
         data = {"Host": host, "Server name": identity, "Port": port, "Checked UTC": datetime.now(timezone.utc).isoformat(),
                 "Trust": str(cafile) if cafile else "System", "TLS": {}}
         try:
-            data["TLS"] = asyncio.run(local_tls(host, port, cafile, timeout, server_name=identity))
+            data["TLS"] = asyncio.run(local_tls(host, port, cafile, timeout, server_name=identity, **({'tls13': True} if tls13 else {})))
         except asyncio.TimeoutError:
             data["Error"] = "Connection or handshake timed out"
         except OSError as exc:

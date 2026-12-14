@@ -169,7 +169,11 @@ def metric_role(key, value):
         return "bad"
     if key == "Matched" and value:
         return "ok"
-    if value is False or value in ("Failed", "Incompatible", "Unavailable", "Below fiber estimate"):
+    if value == "TLS VERIFIED":
+        return "ok"
+    if value in ("NO OBSERVATION", "TLS OBSERVED"):
+        return "warn"
+    if value is False or value in ("TLS CHECK FAILED", "Failed", "Incompatible", "Unavailable", "Below fiber estimate"):
         return "bad"
     if value in ("cdn", "Cached", "Saved response", "Saved output", "Insufficient evidence"):
         return "warn"

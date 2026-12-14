@@ -45,6 +45,29 @@ Pass `--ports 80,443` to select up to 64 ports. Live local dossiers include
 the same inventory. Listening status does not establish remote reachability,
 response time or application protocol. Offline and remote dossiers omit it.
 
+### TLS observations
+
+`python -m reality detect HOST [--port PORT] [--sni NAME] [--format json]`
+checks TLS 1.3 with certificate and hostname verification. Use `--cafile`
+for a private CA or `--offline` to read the last check for that host, port
+and identity without network requests. Both commands share the cache.
+Single-host dossiers reuse their own TLS observation.
+
+```sh
+python -m reality detect localhost 127.0.0.1 --format rich
+python -m reality check --targets-file targets.txt --format json
+```
+
+Both commands accept positional hosts followed by entries from a UTF-8 file
+(one host per line, blank lines and text after `#` ignored). Batches check
+each host in order and return 1 if any check fails or lacks a cached record.
+JSON batches contain `Batch` and `Results`. Use a single positional target
+for CIDR, subnet, SNI discovery or export options.
+
+The report separates the requested identity from certificate names and shows
+the difference between handshake and TCP connect times. A timing warning
+cannot establish the presence of a proxy, identify VLESS or reveal a destination.
+
 ### Saved reports
 
 For one IP or a connected TLS host, `dossier` queries rdap.org and runs the

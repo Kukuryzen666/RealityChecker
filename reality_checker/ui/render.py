@@ -498,6 +498,10 @@ def rich_diagnostics(width, sections, target, details):
             "Baseline RTT (ms)": profile.get("baseline_ms"),
             "Profile": Path.home() / ".reality" / "calibration.json",
         })
+    if "Results" in sections:
+        rows = sections["Results"]
+        return Group(card("Batch Summary", sections["Batch"]),
+                     listing("TLS observations", tuple(rows[0]), [tuple(row.values()) for row in rows]))
     if "Batch" in sections:
         return Group(card("Batch Summary", sections["Batch"]), matches(sections["Matches"]), *export_panels())
 
@@ -547,6 +551,13 @@ def rich_diagnostics(width, sections, target, details):
         if "Error" in service:
             fields["Error"] = service["Error"]
         blocks.append(card("TLS & Reality Audit" if dossier else f"REALITY TLS AUDIT · {target}", fields))
+    if "TLS observations" in sections:
+        analysis = sections["TLS observations"]
+        fields = {k: v for k, v in analysis.items() if k != "Indicators" and v is not None}
+        if dossier:
+            fields = {k: fields[k] for k in ("Verdict", "Handshake overhead (ms)") if k in fields}
+        fields.update({f"Indicator {i}": item for i, item in enumerate(analysis["Indicators"], 1)})
+        blocks.append(card(f"TLS OBSERVATIONS · {target}", fields))
     if "Recorded services" in sections:
         blocks.append(card("Recorded services", sections["Recorded services"]))
     inventory = sections.get("Local TCP listeners", {})

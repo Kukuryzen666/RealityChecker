@@ -1,0 +1,107 @@
+import asyncio
+import io
+import json
+import ssl
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from datetime import datetime, timedelta, timezone
+from importlib.util import find_spec
+from pathlib import Path
+from unittest.mock import patch
+
+from reality_checker.cli import main
+from reality_checker.detector import analyze_tls
+
+
+class ObservationTests(unittest.TestCase):
+    def test_timing_and_missing_values(self):
+        for tcp, tls, expected in [(10, 22, False), (10, 23, True), (100, 125, False), (100, 126, True)]:
+            data = analyze_tls({"TLS": {"Version": "TLSv1.3", "TCP connect (ms)": tcp, "TLS handshake (ms)": tls}})
+            self.assertEqual(data["Handshake overhead (ms)"], tls - tcp)
+            self.assertEqual(any("Elevated" in item for item in data["Indicators"]), expected)
+            self.assertEqual(data["Verdict"], "TLS OBSERVED")
+        for value in (None, float("nan"), float("inf"), -1, True, "20"):
+            data = analyze_tls({"TLS": {"Version": "TLSv1.3", "TCP connect (ms)": value, "TLS handshake (ms)": 30}})
+            self.assertIsNone(data["TCP RTT (ms)"])
+            self.assertIsNone(data["Handshake overhead (ms)"])
+
+    def test_cache_miss(self):
+        with (tempfile.TemporaryDirectory() as home, patch.object(Path, "home", return_value=Path(home)),
+              patch("socket.getaddrinfo", side_effect=AssertionError), redirect_stdout(io.StringIO()) as out):
+            self.assertEqual(main(["detect", "example.test", "--offline", "--format", "json"]), 1)
+            self.assertEqual(json.loads(out.getvalue())["TLS observations"]["Verdict"], "NO OBSERVATION")
+            self.assertEqual(list(Path(home).iterdir()), [])
+
+
+@unittest.skipUnless(find_spec("cryptography"), "TLS fixture requires cryptography")
+class LocalDetectorTests(unittest.IsolatedAsyncioTestCase):
+    async def test_live_cached_and_batch_tls(self):
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+
+        key = ec.generate_private_key(ec.SECP256R1())
+        subject = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "local.test")])
+        now = datetime.now(timezone.utc)
+        cert = (x509.CertificateBuilder().subject_name(subject).issuer_name(subject).public_key(key.public_key())
+                .serial_number(1).not_valid_before(now - timedelta(minutes=1))
+                .not_valid_after(now + timedelta(hours=1))
+                .add_extension(x509.SubjectAlternativeName([x509.DNSName("local.test")]), False)
+                .sign(key, hashes.SHA256()))
+        with tempfile.TemporaryDirectory() as home, patch.object(Path, "home", return_value=Path(home)):
+            ca = Path(home) / "cert.pem"
+            private = Path(home) / "key.pem"
+            pem = serialization.Encoding.PEM
+            ca.write_bytes(cert.public_bytes(pem))
+            private.write_bytes(key.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+            ctx.set_alpn_protocols(["h2"])
+            ctx.load_cert_chain(ca, private)
+            async with await asyncio.start_server(lambda r, w: w.close(), "127.0.0.1", 0, ssl=ctx) as server:
+                port = server.sockets[0].getsockname()[1]
+                for name, trust in [("local.test", None), ("wrong.test", ca), ("local.test", ca)]:
+                    args = ["127.0.0.1", "--port", str(port), "--sni", name, "--offline"]
+                    ok = name == "local.test" and trust is not None
+                    live = ["detect", *args[:-1], "--timeout", "2", "--format", "json"]
+                    if trust:
+                        live.extend(["--cafile", str(trust)])
+                    with redirect_stdout(io.StringIO()) as output:
+                        self.assertEqual(await asyncio.to_thread(main, live), 0 if ok else 1)
+                    observed = json.loads(output.getvalue())["TLS observations"]
+                    self.assertEqual(observed["Source"], "Live")
+                    with (patch("reality_checker.local_tls.local_tls", side_effect=AssertionError),
+                          redirect_stdout(io.StringIO()) as output):
+                        self.assertEqual(main(["detect", *args, "--format", "json"]), 0 if ok else 1)
+                    data = json.loads(output.getvalue())["TLS observations"]
+                    self.assertEqual(data["Verdict"], "TLS VERIFIED" if ok else "TLS CHECK FAILED")
+                    self.assertEqual(data["Source"], "Cached")
+                    self.assertEqual(data["Verdict"], observed["Verdict"])
+                    if not ok:
+                        self.assertIn("CERTIFICATE_VERIFY_FAILED", data["Indicators"][0])
+                self.assertEqual(data["Certificate names"], "local.test")
+                self.assertEqual(data["ALPN"], "h2")
+                self.assertEqual(data["TLS"], "TLSv1.3")
+                with redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(main(["dossier", *args, "--format", "json"]), 0)
+                self.assertEqual(json.loads(output.getvalue())["TLS observations"], data)
+                for fmt in (["plain", "rich"] if find_spec("rich") else ["plain"]):
+                    with redirect_stdout(io.StringIO()) as output:
+                        self.assertEqual(main(["detect", *args, "--format", fmt, "--no-color"]), 0)
+                    self.assertIn("TLS VERIFIED", output.getvalue())
+                    self.assertNotIn("\x1b", output.getvalue())
+                hosts = Path(home) / "hosts.txt"
+                hosts.write_text("# ignored\n\n127.0.0.1 # local\n", encoding="utf-8-sig")
+                for command in ("check", "detect"):
+                    batch = [command, "bad_host", "--targets-file", str(hosts), *args[1:-1], "--cafile", str(ca)]
+                    with redirect_stdout(io.StringIO()) as output:
+                        self.assertEqual(await asyncio.to_thread(main, [*batch, "--format", "json"]), 1)
+                    summary = json.loads(output.getvalue())
+                    self.assertEqual(summary["Batch"], {"Targets": 2, "Failed": 1})
+                    self.assertEqual([r["Verdict"] for r in summary["Results"]], ["TLS CHECK FAILED", "TLS VERIFIED"])
+                    for fmt in ("rich", "plain"):
+                        with redirect_stdout(io.StringIO()) as output:
+                            self.assertEqual(main([command, "127.0.0.1", "127.0.0.1", *args[1:],
+                                                   "--format", fmt, "--width", "150", "--no-color"]), 0)
+                        self.assertIn("TLS VERIFIED", output.getvalue())

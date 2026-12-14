@@ -63,6 +63,7 @@ EXIT_INTERRUPTED = 130
 EXAMPLES = """\
 Примеры:
   reality.py check HOST [--sni NAME] [--port 443] [--cafile CA.pem] [--offline]
+  reality.py detect [HOST ...] [--targets-file FILE] [--offline]  проверка TLS 1.3
   reality.py ports [TARGET] [--ports 22,80,443,8080,8443]
   reality.py calibrate [LAT LON BASELINE_MS]
   reality.py dossier HOST [--port 443] [--offline]
@@ -1396,17 +1397,23 @@ def render_diagnostics(sections):
 
     if "Batch" in sections:
         text = render_dossier({"Batch": sections["Batch"]})
-        if not sections["Matches"]:
+        results = sections.get("Results", sections.get("Matches"))
+        if not results:
             return text
-        columns = list(sections["Matches"][0])
+        columns = list(results[0])
         rows = [columns]
-        for match in sections["Matches"]:
+        for match in results:
             rows.append([str(match[k]) if match[k] is not None else "-" for k in columns])
         widths = [max(map(len, column)) for column in zip(*rows)]
         table = ["  ".join(value.ljust(width) for value, width in zip(row, widths)).rstrip() for row in rows]
         return text + "\n\n" + "\n".join(table)
     fields = {name: data for name, data in sections.items()
               if name not in ("Open ports", "Reality export", "SNI candidates")}
+    if "TLS observations" in fields:
+        analysis = fields["TLS observations"].copy()
+        indicators = analysis.pop("Indicators")
+        analysis.update({f"Indicator {i}": item for i, item in enumerate(indicators, 1)})
+        fields["TLS observations"] = {k: v for k, v in analysis.items() if v is not None}
     if "SNI candidates" in sections:
         probes = sections["SNI candidates"]
         fields["SNI candidates"] = {k: v for k, v in probes.items() if k != "Matches"}
@@ -1454,13 +1461,37 @@ def auto_sni_report(args, sections, console, details):
             "Local": sum(row["Scope"] != "External" for row in matches), "Matches": matches}
 
 
+def tls_summary(command, args):
+    from .detector import analyze_tls, detect
+    from .local_tls import service_report
+
+    rows = []
+    failed = 0
+    for target in args.targets:
+        try:
+            if command == "detect":
+                result = detect(target, args.port, args.sni, args.offline, args.cafile, args.timeout)
+            else:
+                result = analyze_tls(service_report(target, args.port, args.cafile, args.timeout, args.offline, args.sni))
+        except (OSError, ValueError, OverflowError) as exc:
+            result = {"Verdict": "TLS CHECK FAILED", "Indicators": [str(exc)]}
+        error = result["Verdict"] in ("NO OBSERVATION", "TLS CHECK FAILED")
+        failed += error
+        rows.append({"Host": target, "Verdict": result["Verdict"], "TLS": result.get("TLS"),
+                     "TCP ms": result.get("TCP RTT (ms)"), "TLS ms": result.get("TLS RTT (ms)"),
+                     "Certificate / error": result["Indicators"][0] if error else result["Certificate names"]})
+    return {"Batch": {"Targets": len(rows), "Failed": failed}, "Results": rows}
+
+
 def diagnostic_command(argv):
     from .dossier_builder import build_dossier
+    from .detector import analyze_tls, detect
     from .geo_traceroute import calibration, coordinates
     from .port_check import DEFAULT_PORTS, parse_ports
 
     command = argv[0]
-    parser = argparse.ArgumentParser(prog=f"reality {command}")
+    description = "Verify TLS 1.3 or inspect saved observations with --offline." if command == "detect" else None
+    parser = argparse.ArgumentParser(prog=f"reality {command}", description=description)
     parser.add_argument("--format", choices=("auto", "rich", "plain", "json"), default="auto")
     parser.add_argument("--width", type=int)
     parser.add_argument("--no-color", action="store_true")
@@ -1473,6 +1504,7 @@ def diagnostic_command(argv):
                             help="Include server-side Xray and sing-box REALITY JSON fragments")
         parser.add_argument("--export-client", action="store_true", help="Include client-side REALITY SNI fragments")
         parser.add_argument("--sni-db", type=Path, help="SNI database directory (or REALITY_SNI_DB)")
+    if command in ("check", "dossier", "detect"):
         parser.add_argument("--offline", action="store_true", help="Read cached data or a supplied export")
         parser.add_argument("--port", type=int, default=443, help="TLS service port")
         parser.add_argument("--sni", metavar="NAME", help="DNS name for TLS SNI and certificate verification")
@@ -1482,6 +1514,9 @@ def diagnostic_command(argv):
         parser.add_argument("--ports", help="Up to 64 comma-separated TCP ports")
     if command == "ports":
         parser.add_argument("target", nargs="?", default="localhost")
+    elif command in ("check", "detect"):
+        parser.add_argument("targets", nargs="*", metavar="HOST")
+        parser.add_argument("--targets-file", type=Path, help="UTF-8 file with one host or IP per line")
     elif command == "calibrate":
         parser.add_argument("values", nargs="*", type=float, metavar="N",
                             help="LAT LON BASELINE_MS, or omit to show the current profile")
@@ -1492,7 +1527,7 @@ def diagnostic_command(argv):
         parser.add_argument("--claimed", nargs=2, type=float, metavar=("LAT", "LON"))
         parser.add_argument("--trace-file", "--trace", dest="trace", type=Path, help="Saved traceroute, tracepath or tracert output")
         parser.add_argument("--rdap", type=Path, help="Saved RDAP IP network JSON")
-    args = parser.parse_args(argv[1:])
+    args = parser.parse_intermixed_args(argv[1:]) if command in ("check", "detect") else parser.parse_args(argv[1:])
     status = EXIT_OK
     details = []
     try:
@@ -1500,7 +1535,31 @@ def diagnostic_command(argv):
             raise ValueError("--width must be between 40 and 400")
         console = build_console(args)
         claimed = coordinates(*args.claimed) if command == "dossier" and args.claimed else None
-        if command == "ports":
+        if command in ("check", "detect", "dossier") and not getattr(args, "report", None):
+            if not 1 <= args.port <= 65535 or not math.isfinite(args.timeout) or args.timeout <= 0:
+                raise ValueError("Expected port 1–65535 and a positive finite timeout")
+            if args.offline and args.cafile:
+                raise ValueError("Cached results cannot be reverified with --cafile")
+        if command in ("check", "detect"):
+            if args.targets_file:
+                with args.targets_file.open(encoding="utf-8-sig") as source:
+                    args.targets.extend(host for line in source if (host := line.partition("#")[0].strip()))
+            if not args.targets:
+                raise ValueError("Provide at least one host or --targets-file")
+            args.target = args.targets[0]
+            if len(args.targets) > 1 or args.targets_file:
+                if command == "check" and (args.sni_file or args.with_subnet or args.auto_sni or args.sni_db
+                                           or args.export_server or args.export_client or any("/" in t for t in args.targets)):
+                    raise ValueError("CIDR, subnet, SNI discovery and export options require a single positional target")
+                sections = tls_summary(command, args)
+                print_diagnostics(args, console, sections, details)
+                return EXIT_ERROR if sections["Batch"]["Failed"] else EXIT_OK
+        if command == "detect":
+            analysis = detect(args.target, args.port, args.sni, args.offline, args.cafile, args.timeout)
+            sections = {"TLS observations": analysis}
+            if analysis["Verdict"] in ("NO OBSERVATION", "TLS CHECK FAILED"):
+                status = EXIT_ERROR
+        elif command == "ports":
             ports = parse_ports(args.ports) if args.ports is not None else DEFAULT_PORTS
             sections = {}
             add_ports(sections, args.target, ports, console)
@@ -1519,10 +1578,6 @@ def diagnostic_command(argv):
         else:
             from .local_tls import service_report
 
-            if not 1 <= args.port <= 65535 or not math.isfinite(args.timeout) or args.timeout <= 0:
-                raise ValueError("Expected port 1–65535 and a positive finite timeout")
-            if args.offline and args.cafile:
-                raise ValueError("Cached results cannot be reverified with --cafile")
             if command == "check" and (args.sni_file or args.with_subnet or "/" in args.target):
                 from .local_tls import cached_batch, live_batch
 
@@ -1548,6 +1603,8 @@ def diagnostic_command(argv):
                 add_ports(sections, args.target, ports, console)
         if command == "dossier":
             enrich_dossier(args, sections, claimed, console)
+            if "TLS" in sections:
+                sections["TLS observations"] = analyze_tls(sections)
             if not args.report and not args.offline and (args.auto_sni or args.sni_db is not None
                                      or Path("./sni_database").is_dir() or os.environ.get("REALITY_SNI_DB")):
                 sections["SNI candidates"] = auto_sni_report(args, sections, console, details)
@@ -1562,7 +1619,7 @@ def diagnostic_command(argv):
 
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    if argv and argv[0] in ("calibrate", "dossier", "check", "ports"):
+    if argv and argv[0] in ("calibrate", "dossier", "check", "ports", "detect"):
         return diagnostic_command(argv)
     parser = build_parser()
     args = parser.parse_args(argv)
