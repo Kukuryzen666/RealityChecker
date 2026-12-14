@@ -1315,7 +1315,7 @@ def _dispatch(args, console: Console) -> int:
 
 
 def enrich_dossier(args, sections, claimed, console=None):
-    from .geo_traceroute import assess, calibration, live_trace, trace_error, trace_rtt
+    from .geo_traceroute import assess, calibration, live_trace, trace_error, trace_measurement
     from .rdap import registration, saved_registration
 
     network = sections.setdefault("Network", {})
@@ -1347,10 +1347,13 @@ def enrich_dossier(args, sections, claimed, console=None):
     if trace is None:
         rtt = location.get("TCP RTT (ms)")
     else:
-        rtt = trace_rtt(trace, ip)
+        rtt, last_hop = trace_measurement(trace, ip)
         location["Trace min (ms)"] = rtt
         if rtt is not None:
             location["Trace"] = "Saved output" if args.trace else "Live"
+            if last_hop:
+                location["Trace"] += " (last hop)"
+                rtt = None
         elif error := trace_error(trace):
             location["Trace error"] = error
     try:

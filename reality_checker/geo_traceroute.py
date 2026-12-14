@@ -1,6 +1,7 @@
 import asyncio
 import json
 import math
+import os
 import re
 import shutil
 import sys
@@ -63,6 +64,9 @@ def trace_command(target):
         return ["tracert", "-d", "-h", "20", "-w", "1000", address]
     program = shutil.which("traceroute")
     if program:
+        if sys.platform.startswith("linux"):
+            mode = ["-I"] if os.geteuid() == 0 else []
+            return [program, "-n", *mode, "-w", "0.5", "-q", "1", "-m", "16", address]
         return [program, "-n", "-w", "1", "-q", "1", "-m", "20", address]
     program = shutil.which("tracepath")
     return [program, "-n", address] if program else None
@@ -97,10 +101,14 @@ def trace_error(trace):
     return f"Transmit error: code {match[1]}" if match else None
 
 
-def trace_rtt(trace, target):
-    times = []
+def trace_measurement(trace, target):
+    """Return minimum RTT and whether it came from a transit hop."""
+    target = ip_address(target)
+    destination = transit = None
+    last_hop = 0
     for line in trace.splitlines():
-        if not re.match(r"^\s*\d+:?\s+", line):
+        hop = re.match(r"^\s*([0-9]{1,3}):?\s+", line)
+        if not hop or not 1 <= (number := int(hop[1])) <= 255:
             continue
         addresses = set()
         for token in line.split()[1:]:
@@ -108,10 +116,25 @@ def trace_rtt(trace, target):
                 addresses.add(ip_address(token.strip("[]()")))
             except ValueError:
                 continue
+        if not addresses:
+            continue
+        samples = re.findall(r"(?<!\S)(\d+(?:[.,]\d+)?)\s*(?:ms|мс)\b", line)
+        values = (float(sample.replace(",", ".")) for sample in samples)
+        minimum = min(filter(math.isfinite, values), default=None)
+        if minimum is None:
+            continue
         if addresses == {target}:
-            samples = re.findall(r"(?<!\S)(\d+(?:[.,]\d+)?)\s*(?:ms|мс)\b", line)
-            times.extend(float(s.replace(",", ".")) for s in samples)
-    return min(filter(math.isfinite, times), default=None)
+            destination = minimum if destination is None else min(destination, minimum)
+        elif target not in addresses and number >= last_hop:
+            transit = minimum if number > last_hop else min(transit, minimum)
+            last_hop = number
+    if destination is not None:
+        return destination, False
+    return transit, transit is not None
+
+
+def trace_rtt(trace, target):
+    return trace_measurement(trace, target)[0]
 
 
 def assess(profile, claimed, rtt):

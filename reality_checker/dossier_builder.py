@@ -1,7 +1,7 @@
 import math
 from ipaddress import ip_address, ip_network
 
-from .geo_traceroute import assess, trace_rtt
+from .geo_traceroute import assess, trace_measurement
 
 
 def build_dossier(target, report, profile=None, claimed=None, trace=None):
@@ -44,7 +44,7 @@ def build_dossier(target, report, profile=None, claimed=None, trace=None):
     tcp = row.get("latency", {}).get("tcp_rtt_ms")
     if type(tcp) not in (int, float) or not math.isfinite(tcp) or tcp < 0:
         tcp = None
-    rtt = trace_rtt(trace, ip) if trace is not None else tcp
+    rtt, last_hop = trace_measurement(trace, ip) if trace is not None else (tcp, False)
     ports = [str(p) for p in (80, 443) if rx.get(f"port_{p}_open") is True
              or rx.get(f"http_status_{p}") or (p == 443 and rx.get("tls_version"))]
     return {
@@ -53,7 +53,8 @@ def build_dossier(target, report, profile=None, claimed=None, trace=None):
                     "RIR": net.get("rir"), "Type": "Hosting" if net.get("hosting") else net.get("type")},
         "Location": {"Country": net.get("country"), "City": net.get("city"),
                      "Trace min (ms)" if trace is not None else "TCP RTT (ms)": rtt,
-                     **assess(profile, claimed, rtt)},
+                     **({"Trace": "Saved output (last hop)"} if last_hop else {}),
+                     **assess(profile, claimed, None if last_hop else rtt)},
         "TLS": {"Version": rx.get("tls_version"), "ALPN": rx.get("alpn"), "Cipher": rx.get("cipher"),
                 "Key exchange": rx.get("key_exchange"), "Chain valid": rx.get("chain_valid"),
                 "Sent SNI": row.get("sent", {}).get("sni"), "Certificate CN": rx.get("cert_cn")},

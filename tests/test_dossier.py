@@ -70,13 +70,26 @@ class DossierTests(unittest.TestCase):
         self.assertEqual(data["Location check"], "Below fiber estimate")
         self.assertEqual(assess(None, (0, 1), 1)["Location check"], "Insufficient evidence")
 
-    def test_destination_only(self):
+    def test_destination_preferred(self):
         ip = ip_address("192.0.2.1")
         route = "1  192.0.2.10  1 ms\n2 * * *\n"
-        self.assertIsNone(trace_rtt(route, ip))
+        self.assertEqual(trace_rtt(route, ip), 1)
         self.assertEqual(trace_rtt(route + "3 host (192.0.2.1) 23.5 ms 12,3 ms", ip), 12.3)
         self.assertEqual(trace_rtt("  4   8 ms  *  7 ms  host [192.0.2.1]", ip), 7)
         self.assertIsNone(trace_rtt("1 <1 ms 192.0.2.1", ip))
+
+    def test_last_hop(self):
+        target = "192.0.2.1"
+        trace = "1 192.0.2.2 1ms\n2 *\n3 198.51.100.2 20 ms * 12,5 ms\n4 *\n5 *"
+        report = {"results": [{"ip": target}]}
+        result = build_dossier(target, report, dict(latitude=0, longitude=0, baseline_ms=2), (0, 100), trace)
+        location = result["Location"]
+        self.assertEqual(location["Trace min (ms)"], 12.5)
+        self.assertEqual(location["Trace"], "Saved output (last hop)")
+        self.assertEqual(location["Location check"], "Insufficient evidence")
+        self.assertNotIn("Above baseline (ms)", location)
+        self.assertIsNone(trace_rtt("1 * * *\n2 * * *", target))
+        self.assertEqual(trace_rtt("1: 2001:db8::2 2.1ms\n2: no reply", "2001:db8::1"), 2.1)
 
     def test_subnet(self):
         report = {"results": [{"ip": "192.0.2.1"}, {"ip": "192.0.2.1", "received": {"tls_version": "TLSv1.3"}},

@@ -56,9 +56,15 @@ class LiveDossierTests(unittest.TestCase):
     def test_commands(self):
         with patch("sys.platform", "win32"):
             self.assertEqual(trace_command(IP), ["tracert", "-d", "-h", "20", "-w", "1000", IP])
+        with patch("sys.platform", "darwin"), patch("shutil.which", side_effect=lambda n: n):
+            self.assertEqual(trace_command(IP), ["traceroute", "-n", "-w", "1", "-q", "1", "-m", "20", IP])
+        for uid, mode in ((1000, []), (0, ["-I"])):
+            with (self.subTest(uid=uid), patch("sys.platform", "linux"),
+                  patch("os.geteuid", return_value=uid, create=True),
+                  patch("shutil.which", return_value="/usr/bin/traceroute")):
+                self.assertEqual(trace_command(IP),
+                                 ["/usr/bin/traceroute", "-n", *mode, "-w", "0.5", "-q", "1", "-m", "16", IP])
         for platform in ("linux", "darwin"):
-            with patch("sys.platform", platform), patch("shutil.which", side_effect=lambda n: n):
-                self.assertEqual(trace_command(IP), ["traceroute", "-n", "-w", "1", "-q", "1", "-m", "20", IP])
             with patch("sys.platform", platform), patch("shutil.which", side_effect=[None, "tracepath"]):
                 self.assertEqual(trace_command(IP), ["tracepath", "-n", IP])
             with patch("sys.platform", platform), patch("shutil.which", return_value=None):
@@ -74,6 +80,26 @@ class LiveDossierTests(unittest.TestCase):
         process.wait.assert_awaited_once()
         spawn.side_effect = FileNotFoundError()
         self.assertEqual(asyncio.run(live_trace(IP)), "")
+
+    def test_last_hop_in_cli(self):
+        report = self.home / "report.json"
+        report.write_text(json.dumps({"results": [{"ip": IP, "latency": {"tcp_rtt_ms": 1}}]}))
+        route = "1 192.0.2.2 1ms\n2 198.51.100.5 9.5 ms 8 ms\n3 *"
+        trace = self.home / "trace.txt"
+        trace.write_text(route)
+        calibration([0, 0, 2])
+        args = ["dossier", IP, str(report), "--claimed", "0", "100", "--format", "json"]
+        with (patch("reality_checker.rdap.registration", return_value={}),
+              patch("reality_checker.geo_traceroute.live_trace", return_value=route) as live):
+            for source, options in (("Live", []), ("Saved output", ["--offline", "--trace", str(trace)])):
+                with self.subTest(source=source), redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(main(args + options), 0)
+                    location = json.loads(output.getvalue())["Location"]
+                    self.assertEqual(location["Trace"], source + " (last hop)")
+                    self.assertEqual(location["Trace min (ms)"], 8)
+                    self.assertEqual(location["Location check"], "Insufficient evidence")
+                    self.assertNotIn("Above baseline (ms)", location)
+            live.assert_awaited_once()
 
     @patch("reality_checker.local_tls.service_report")
     @patch("urllib.request.urlopen")

@@ -71,8 +71,14 @@ Calibration replaces `~/.reality/calibration.json` with the measurement origin
 (latitude and longitude in degrees) and local baseline RTT in milliseconds.
 Use measurements from that origin. The report compares the destination's
 minimum numeric RTT with twice the great-circle distance divided by 200 km/ms.
-It shows the baseline difference separately. A supplied trace without a timed
-destination leaves trace RTT unavailable. Offline reports without a trace use the exported TCP RTT.
+It shows the baseline difference separately. When the destination has no timed
+reply, the report shows the minimum RTT of the last responding transit hop
+and labels the trace `(last hop)`. This measurement is excluded from location
+checks. Without any timed hops the trace remains unavailable. Offline reports
+without a trace use the exported TCP RTT.
+
+On Linux, `traceroute` uses one probe per hop, a 0.5-second wait and a limit
+of 16 hops. Root uses ICMP Echo (`-I`). The process timeout remains 15 seconds.
 An unusually low RTT warrants checking the coordinates and measurement source.
 Timing cannot identify a physical site or prove tunneling.
 
