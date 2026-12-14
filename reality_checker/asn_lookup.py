@@ -15,7 +15,7 @@ from typing import Dict, Optional, Tuple
 
 from reality_checker.config import KNOWN_HOSTING_ASNS, VPS_PTR_PATTERNS
 
-logger = logging.getLogger("reality_checker.asn")
+logger = logging.getLogger("reality.asn")
 
 
 @dataclass
@@ -146,31 +146,45 @@ class ASNResolver:
             ptr_vps_leak=ptr_leak,
         )
 
+    async def lookup_asn(self, ip: str) -> Optional[Tuple[int, str]]:
+        """Resolve the saved address without port probes or a subnet-wide cache."""
+        try:
+            address = ipaddress.ip_address(ip)
+        except ValueError:
+            return None
+        if not address.is_global or address.is_multicast:
+            return None
+
+        asn, org, *_ = await asyncio.to_thread(self._lookup_ip_api, str(address).split("%", 1)[0])
+        if asn is None or not 1 <= asn <= 4294967295:
+            return None
+        return asn, org
+
     def _lookup_ip_api(self, ip: str) -> Tuple[Optional[int], str, str, str, str, str]:
         """Fetch ASN and geolocation over HTTPS."""
         # ipwhois lookup
         try:
             url = f"https://ipwhois.app/json/{ip}"
-            req = urllib.request.Request(url, headers={"User-Agent": "RealityChecker/1.0"})
+            req = urllib.request.Request(url, headers={"User-Agent": "Reality/1.0"})
             with urllib.request.urlopen(req, timeout=3.0) as resp:
                 data = json.loads(resp.read().decode("utf-8", errors="ignore"))
-                if data.get("success") is not False and data.get("asn"):
-                    asn_str = str(data.get("asn", ""))
-                    asn_match = re.search(r"(\d+)", asn_str)
-                    asn = int(asn_match.group(1)) if asn_match else None
-                    org = data.get("org") or data.get("isp") or "Unknown"
-                    country = data.get("country", "Unknown")
-                    country_code = data.get("country_code", "XX")
-                    city = data.get("city", "Unknown")
-                    isp = data.get("isp", "Unknown")
-                    return asn, org, country, country_code, city, isp
+                asn_match = re.fullmatch(r"(?:AS)?([0-9]+)", str(data.get("asn", "")), flags=re.IGNORECASE)
+                if data.get("success") is not False and asn_match:
+                    asn = int(asn_match.group(1))
+                    if 1 <= asn <= 4294967295:
+                        org = data.get("org") or data.get("isp") or "Unknown"
+                        country = data.get("country", "Unknown")
+                        country_code = data.get("country_code", "XX")
+                        city = data.get("city", "Unknown")
+                        isp = data.get("isp", "Unknown")
+                        return asn, org, country, country_code, city, isp
         except Exception as e:
             logger.debug(f"ipwhois lookup failed for {ip}: {e}")
 
         # api.ip.sb fallback
         try:
             url = f"https://api.ip.sb/geoip/{ip}"
-            req = urllib.request.Request(url, headers={"User-Agent": "RealityChecker/2.8"})
+            req = urllib.request.Request(url, headers={"User-Agent": "Reality/2.8"})
             with urllib.request.urlopen(req, timeout=3.0) as resp:
                 data = json.loads(resp.read().decode("utf-8", errors="ignore"))
                 if data.get("asn"):
@@ -187,7 +201,7 @@ class ASNResolver:
         # RIPEstat fallback
         try:
             url = f"https://stat.ripe.net/data/prefix-overview/data.json?resource={ip}"
-            req = urllib.request.Request(url, headers={"User-Agent": "RealityChecker/2.8"})
+            req = urllib.request.Request(url, headers={"User-Agent": "Reality/2.8"})
             with urllib.request.urlopen(req, timeout=3.5) as resp:
                 data = json.loads(resp.read().decode("utf-8", errors="ignore"))
                 asns = data.get("data", {}).get("asns", [])
@@ -211,7 +225,7 @@ def fetch_asn_prefixes(asn_input: str) -> Tuple[str, list[str]]:
     if not clean_asn.isdigit():
         return clean_asn, []
 
-    headers = {"User-Agent": "RealityChecker/2.8 (Security Auditor)"}
+    headers = {"User-Agent": "Reality/2.8 (Security Auditor)"}
     prefixes = set()
 
     # 1. RIPE Stat API

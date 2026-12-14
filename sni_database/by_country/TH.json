@@ -1,0 +1,36 @@
+[
+  {
+    "domain": "nu.ac.th",
+    "ip": "202.28.21.36",
+    "ipv4": [
+      "202.28.21.36"
+    ],
+    "ipv6": [],
+    "asn": 4621,
+    "org": "UNINET-AS-AP - UNINET-TH",
+    "country_code": "TH",
+    "category": "education_research",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 301,
+    "server": null,
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-02-22T06:02:58Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 209.11,
+    "rtt_ms": 422.31,
+    "stability_probes": 2,
+    "sources": [
+      "community_zsigoio"
+    ],
+    "checked_at": "2026-12-14T14:57:54Z",
+    "reliability_score": 79
+  }
+]

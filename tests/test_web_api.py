@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import AsyncMock, patch
 
+from reality_checker import __version__
 from reality_checker.asn_lookup import IPNetworkInfo
 from reality_checker.db import RealityDatabase
 from reality_checker.scanner import RealityScanner, ScanResult
@@ -49,7 +50,11 @@ class TestWebAPI(unittest.IsolatedAsyncioTestCase):
     async def test_index_page(self):
         status, body, _ = await self.request("GET", "/")
         self.assertEqual(status, 200)
-        self.assertIn("RealityChecker", body)
+        self.assertIn("Reality", body)
+        self.assertIn("--color-accent:", body)
+        self.assertIn(f"v{__version__}", body)
+        self.assertNotIn("{{VERSION}}", body)
+        self.assertNotIn("/*__DESIGN_TOKENS__*/", body)
 
     async def test_api_snis(self):
         status, data, _ = await self.request("GET", "/api/snis")
@@ -130,7 +135,10 @@ class TestWebAPI(unittest.IsolatedAsyncioTestCase):
             "ip": ip, "port": 443, "tls_version": "TLSv1.3",
             "checks": [{"domain": domain, "check": {"is_vpn": True}}],
         }])
-        probe = AsyncMock(return_value=ScanResult(ip=ip, port_443_open=True, tls_version="TLSv1.3", subnet_match_type="DNS_UNRESOLVED"))
+        probe = AsyncMock(return_value=ScanResult(
+            ip=ip, port_443_open=True, tls_version="TLSv1.3", subnet_match_type="DNS_UNRESOLVED",
+            network_info=IPNetworkInfo(ip=ip, subnet_24="192.0.2.0/24", asn=64512, asn_org="Test"),
+        ))
         with patch.object(RealityScanner, "scan_single_ip", new=probe):
             status, _, _ = await self.request("POST", "/api/db/audit")
             self.assertEqual(status, 200)
@@ -140,6 +148,9 @@ class TestWebAPI(unittest.IsolatedAsyncioTestCase):
         record, = self.server.db.query_servers()["servers"]
         self.assertEqual(record["last_status"], "REALITY_ACTIVE")
         self.assertEqual(record["is_active"], 1)
+        group, = self.server.db.network_summary()
+        self.assertEqual((group["subnet"], group["asn"]), ("192.0.2.0/24", 64512))
+        self.assertIn(domain, {host["domain"] for host in group["hosts"]})
 
 
 if __name__ == "__main__":

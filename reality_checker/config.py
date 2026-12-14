@@ -1,5 +1,5 @@
 """
-Configuration, risk scoring weights, and SNI databases for RealityChecker.
+Configuration, risk scoring weights, and SNI databases for Reality.
 """
 
 from dataclasses import dataclass, field

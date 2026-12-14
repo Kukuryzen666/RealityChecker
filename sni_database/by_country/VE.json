@@ -1,0 +1,36 @@
+[
+  {
+    "domain": "tramites.saren.gob.ve",
+    "ip": "186.24.58.5",
+    "ipv4": [
+      "186.24.58.5"
+    ],
+    "ipv6": [],
+    "asn": 6306,
+    "org": "AS6306 - TELEFONICA VENEZOLANA, C.A.",
+    "country_code": "VE",
+    "category": "government_public",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 200,
+    "server": null,
+    "cert_issuer": "SSL Corporation",
+    "cert_not_after": "2027-02-19T19:26:27Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 1188.43,
+    "rtt_ms": 1369.9,
+    "stability_probes": 2,
+    "sources": [
+      "crux"
+    ],
+    "checked_at": "2026-12-14T15:07:19Z",
+    "reliability_score": 79
+  }
+]

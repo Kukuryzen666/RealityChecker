@@ -1,0 +1,36 @@
+[
+  {
+    "domain": "aixp.or.tz",
+    "ip": "41.220.128.10",
+    "ipv4": [
+      "41.220.128.10"
+    ],
+    "ipv6": [],
+    "asn": 36909,
+    "org": "Habari Node Public Limited - Habari Node Public Limited",
+    "country_code": "TZ",
+    "category": "general_web",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 200,
+    "server": "nginx",
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-03-05T05:25:46Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 184.27,
+    "rtt_ms": 372.29,
+    "stability_probes": 2,
+    "sources": [
+      "community_zsigoio"
+    ],
+    "checked_at": "2026-12-14T14:58:11Z",
+    "reliability_score": 79
+  }
+]

@@ -1,0 +1,72 @@
+[
+  {
+    "domain": "myix.my",
+    "ip": "118.107.211.65",
+    "ipv4": [
+      "118.107.211.65"
+    ],
+    "ipv6": [
+      "2403:1cc0:1002:1903::1:29b"
+    ],
+    "asn": 45352,
+    "org": "IPSERVERONE-AS-AP - IP ServerOne Solutions Sdn Bhd",
+    "country_code": "MY",
+    "category": "general_web",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 200,
+    "server": "Gaboola",
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-01-14T13:09:24Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 211.56,
+    "rtt_ms": 416.4,
+    "stability_probes": 2,
+    "sources": [
+      "community_zsigoio"
+    ],
+    "checked_at": "2026-12-14T14:58:13Z",
+    "reliability_score": 79
+  },
+  {
+    "domain": "utm.my",
+    "ip": "161.139.22.123",
+    "ipv4": [
+      "161.139.22.123"
+    ],
+    "ipv6": [],
+    "asn": 133014,
+    "org": "UTM-AS-AP - Universiti Teknologi Malaysia",
+    "country_code": "MY",
+    "category": "general_web",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 301,
+    "server": null,
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-01-18T08:04:02Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 1215.33,
+    "rtt_ms": 506.83,
+    "stability_probes": 2,
+    "sources": [
+      "community_zsigoio"
+    ],
+    "checked_at": "2026-12-14T14:57:48Z",
+    "reliability_score": 79
+  }
+]

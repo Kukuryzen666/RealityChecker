@@ -1,0 +1,109 @@
+[
+  {
+    "domain": "uaem.mx",
+    "ip": "148.218.66.10",
+    "ipv4": [
+      "148.218.66.10"
+    ],
+    "ipv6": [],
+    "asn": 28477,
+    "org": "AS28477 - UNIVERSIDAD AUTONOMA DEL ESTADO DE MORELOS",
+    "country_code": "MX",
+    "category": "regional_mx",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 200,
+    "server": "nginx/1.20.1",
+    "cert_issuer": "Sectigo Limited",
+    "cert_not_after": "2027-02-12T23:59:59Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 185.89,
+    "rtt_ms": 368.15,
+    "stability_probes": 2,
+    "sources": [
+      "majestic",
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T14:54:26Z",
+    "reliability_score": 79
+  },
+  {
+    "domain": "insp.mx",
+    "ip": "201.131.58.18",
+    "ipv4": [
+      "201.131.58.18"
+    ],
+    "ipv6": [
+      "2801:c4:36:201:131:58:0:18"
+    ],
+    "asn": 28563,
+    "org": "AS28563 - Instituto Nacional de Salud Publica",
+    "country_code": "MX",
+    "category": "regional_mx",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 206,
+    "server": "Apache",
+    "cert_issuer": "GoDaddy.com",
+    "cert_not_after": "2027-01-24T16:27:07Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 1226.4,
+    "rtt_ms": 1452.27,
+    "stability_probes": 2,
+    "sources": [
+      "majestic"
+    ],
+    "checked_at": "2026-12-14T15:05:25Z",
+    "reliability_score": 79
+  },
+  {
+    "domain": "scielo.org.mx",
+    "ip": "132.248.9.5",
+    "ipv4": [
+      "132.248.9.5"
+    ],
+    "ipv6": [],
+    "asn": 278,
+    "org": "AS278 - Universidad Nacional Autonoma de Mexico",
+    "country_code": "MX",
+    "category": "regional_mx",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 200,
+    "server": "nginx",
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-02-15T05:07:37Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 1198.88,
+    "rtt_ms": 1394.21,
+    "stability_probes": 1,
+    "sources": [
+      "cisco_umbrella",
+      "majestic",
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T14:50:15Z",
+    "reliability_score": 77
+  }
+]

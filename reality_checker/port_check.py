@@ -1,0 +1,113 @@
+import asyncio
+import os
+import re
+import ssl
+import subprocess
+import sys
+from pathlib import Path
+
+from .batch import collect_results
+
+
+DEFAULT_PORTS = (22, 80, 443, 8080, 8443)
+LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+
+
+def parse_ports(value):
+    items = [item.strip() for item in value.split(",")]
+    if len(items) > 64 or any(not item.isascii() or not item.isdecimal() or len(item) > 5
+                              or not 1 <= int(item) <= 65535 for item in items):
+        raise ValueError("Expected up to 64 comma-separated TCP ports in 1..65535")
+    return tuple(dict.fromkeys(map(int, items)))
+
+
+def listening_ports():
+    if sys.platform == "win32":
+        netstat = Path(os.environ["SystemRoot"]) / "System32" / "netstat.exe"
+        output = subprocess.check_output([netstat, "-an"], timeout=5, text=True, errors="replace")
+        return {int(row[1].rsplit(":", 1)[1]) for line in output.splitlines()
+                if len(row := line.split()) == 4 and row[0] == "TCP" and row[3] == "LISTENING"}
+    if sys.platform.startswith("linux"):
+        ports = set()
+        for path in (Path("/proc/net/tcp"), Path("/proc/net/tcp6")):
+            if path.name == "tcp6" and not path.exists():
+                continue
+            for line in path.read_text().splitlines()[1:]:
+                row = line.split()
+                if len(row) >= 4 and row[3] == "0A":
+                    ports.add(int(row[1].split(":")[1], 16))
+        return ports
+    raise OSError("Local listener inventory supports Windows and Linux")
+
+
+def listener_report(ports=DEFAULT_PORTS):
+    fields = {"Scope": "Local machine, all interfaces", "Checked": list(ports)}
+    try:
+        active = listening_ports()
+        fields["Listening"] = [port for port in ports if port in active]
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        fields["Error"] = str(exc)
+    return fields
+
+
+async def check_listeners(target, ports, on_progress=None):
+    if not ports or len(ports) > 64:
+        raise ValueError("Expected up to 64 TCP ports")
+    addresses = ("127.0.0.1", "::1") if target == "localhost" else (target,)
+    limit = asyncio.Semaphore(16)
+    loop = asyncio.get_running_loop()
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    context.set_alpn_protocols(["h2", "http/1.1"])
+    authority = f"[{target}]" if ":" in target else target
+    head = f"HEAD / HTTP/1.0\r\nHost: {authority}\r\n\r\n".encode("ascii")
+
+    async def close(writer):
+        writer.close()
+        try:
+            await asyncio.wait_for(writer.wait_closed(), 0.25)
+        except (OSError, asyncio.TimeoutError):
+            writer.transport.abort()
+
+    async def http(address, port):
+        reader, writer = await asyncio.open_connection(address, port, limit=8192)
+        try:
+            writer.write(head)
+            await writer.drain()
+            return bool(re.match(rb"HTTP/1\.[01] [1-5]\d\d\b", await reader.readline()))
+        finally:
+            await close(writer)
+
+    async def check(port):
+        async with limit:
+            for address in addresses:
+                start = loop.time()
+                try:
+                    _, writer = await asyncio.wait_for(asyncio.open_connection(address, port), 1.5)
+                except (OSError, asyncio.TimeoutError):
+                    continue
+                elapsed = round((loop.time() - start) * 1000, 3)
+                protocol = "TCP"
+                try:
+                    if hasattr(writer, "start_tls"):
+                        await asyncio.wait_for(writer.start_tls(context, server_hostname=target), 1.5)
+                    else:
+                        await close(writer)
+                        _, writer = await asyncio.wait_for(
+                            asyncio.open_connection(address, port, ssl=context, server_hostname=target), 1.5)
+                    protocol = "TLS"
+                except (OSError, asyncio.TimeoutError):
+                    pass
+                finally:
+                    await close(writer)
+                if protocol == "TCP":
+                    try:
+                        if await asyncio.wait_for(http(address, port), 1.5):
+                            protocol = "HTTP"
+                    except (OSError, asyncio.TimeoutError, ValueError):
+                        pass
+                return {"port": port, "protocol": protocol, "connect_ms": elapsed}
+
+    rows = await collect_results(ports, check, on_progress)
+    return [row for row in rows if row]

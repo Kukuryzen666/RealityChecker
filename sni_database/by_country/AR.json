@@ -1,0 +1,107 @@
+[
+  {
+    "domain": "scba.gov.ar",
+    "ip": "204.199.4.162",
+    "ipv4": [
+      "204.199.4.162"
+    ],
+    "ipv6": [],
+    "asn": 52317,
+    "org": "AS52317 - Internet Winds AG",
+    "country_code": "AR",
+    "category": "government_public",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 200,
+    "server": "Microsoft-IIS/10.0",
+    "cert_issuer": "Sectigo Limited",
+    "cert_not_after": "2027-04-09T23:59:59Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 276.06,
+    "rtt_ms": 551.69,
+    "stability_probes": 2,
+    "sources": [
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T15:05:24Z",
+    "reliability_score": 79
+  },
+  {
+    "domain": "nodal.am",
+    "ip": "200.55.245.3",
+    "ipv4": [
+      "200.55.245.3"
+    ],
+    "ipv6": [],
+    "asn": 27988,
+    "org": "AS27988 - Servicios y Telecomunicaciones S.A.",
+    "country_code": "AR",
+    "category": "regional_am",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 301,
+    "server": "Apache",
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-01-06T19:14:41Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 274.48,
+    "rtt_ms": 565.42,
+    "stability_probes": 2,
+    "sources": [
+      "majestic",
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T14:54:25Z",
+    "reliability_score": 79
+  },
+  {
+    "domain": "unlp.edu.ar",
+    "ip": "163.10.0.135",
+    "ipv4": [
+      "163.10.0.135"
+    ],
+    "ipv6": [
+      "2800:340:0:64::135"
+    ],
+    "asn": 5692,
+    "org": "AS5692 - Universidad Nacional de La Plata",
+    "country_code": "AR",
+    "category": "education_research",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 206,
+    "server": "nginx",
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-01-25T02:57:13Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 1307.57,
+    "rtt_ms": 612.38,
+    "stability_probes": 2,
+    "sources": [
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T15:09:48Z",
+    "reliability_score": 79
+  }
+]

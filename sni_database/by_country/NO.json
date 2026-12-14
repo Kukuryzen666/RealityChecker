@@ -1,0 +1,666 @@
+[
+  {
+    "domain": "ncore.pro",
+    "ip": "185.125.168.134",
+    "ipv4": [
+      "185.125.168.134",
+      "185.225.226.168",
+      "193.218.118.110",
+      "94.127.2.34"
+    ],
+    "ipv6": [
+      "2a03:94e0:ffff:185:125:168:0:134",
+      "2a0f:e586:f:f:d533:1865:5bda:ac65"
+    ],
+    "asn": 56655,
+    "org": "GIGAHOST Gigahost AS",
+    "country_code": "NO",
+    "category": "general_web",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "ocsp_stapling": true,
+    "http3": true,
+    "http_status": 302,
+    "server": "nCore/1.1",
+    "cert_issuer": "SSL2BUY EMEA LLC",
+    "cert_not_after": "2027-04-06T23:59:59Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 1071.47,
+    "rtt_ms": 144.56,
+    "stability_probes": 2,
+    "sources": [
+      "crux",
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T14:52:49Z",
+    "reliability_score": 97
+  },
+  {
+    "domain": "dn.no",
+    "ip": "87.238.33.145",
+    "ipv4": [
+      "87.238.33.145"
+    ],
+    "ipv6": [
+      "2a02:c0:ac:6:fe::145"
+    ],
+    "asn": 39029,
+    "org": "REDPILL-LINPRO Redpill Linpro AS",
+    "country_code": "NO",
+    "category": "regional_no",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "ocsp_stapling": true,
+    "http3": false,
+    "http_status": 301,
+    "server": "Varnish",
+    "cert_issuer": "DigiCert Inc",
+    "cert_not_after": "2027-03-20T23:59:59Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 35.48,
+    "rtt_ms": 72.61,
+    "stability_probes": 2,
+    "sources": [
+      "cisco_umbrella",
+      "majestic",
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T14:50:17Z",
+    "reliability_score": 95
+  },
+  {
+    "domain": "ao.no",
+    "ip": "87.238.38.2",
+    "ipv4": [
+      "87.238.38.2"
+    ],
+    "ipv6": [],
+    "asn": 39029,
+    "org": "REDPILL-LINPRO Redpill Linpro AS",
+    "country_code": "NO",
+    "category": "regional_no",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 301,
+    "server": "Varnish",
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-02-22T10:32:38Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 37.1,
+    "rtt_ms": 73.05,
+    "stability_probes": 2,
+    "sources": [
+      "cloudflare_radar",
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T14:56:55Z",
+    "reliability_score": 87
+  },
+  {
+    "domain": "nettavisen.no",
+    "ip": "87.238.38.2",
+    "ipv4": [
+      "87.238.38.2"
+    ],
+    "ipv6": [],
+    "asn": 39029,
+    "org": "REDPILL-LINPRO Redpill Linpro AS",
+    "country_code": "NO",
+    "category": "regional_no",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 301,
+    "server": "Varnish",
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-02-22T10:40:02Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 36.12,
+    "rtt_ms": 73.5,
+    "stability_probes": 2,
+    "sources": [
+      "majestic",
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T14:53:36Z",
+    "reliability_score": 87
+  },
+  {
+    "domain": "met.no",
+    "ip": "157.249.116.253",
+    "ipv4": [
+      "157.249.116.253"
+    ],
+    "ipv6": [
+      "2001:700:2401:a000::11"
+    ],
+    "asn": 224,
+    "org": "UNINETT - Sikt - Kunnskapssektorens Tjenesteleverandor",
+    "country_code": "NO",
+    "category": "regional_no",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 301,
+    "server": null,
+    "cert_issuer": "Hellenic Academic and Research Institutions CA",
+    "cert_not_after": "2027-06-19T04:45:01Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 55.64,
+    "rtt_ms": 73.75,
+    "stability_probes": 2,
+    "sources": [
+      "cisco_umbrella",
+      "majestic",
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T14:50:16Z",
+    "reliability_score": 87
+  },
+  {
+    "domain": "aid.no",
+    "ip": "87.238.38.9",
+    "ipv4": [
+      "87.238.38.9"
+    ],
+    "ipv6": [
+      "2a02:c0:ac::a49d:1"
+    ],
+    "asn": 39029,
+    "org": "REDPILL-LINPRO Redpill Linpro AS",
+    "country_code": "NO",
+    "category": "regional_no",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 301,
+    "server": "Varnish",
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-02-06T14:03:04Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 36.08,
+    "rtt_ms": 73.91,
+    "stability_probes": 2,
+    "sources": [
+      "cisco_umbrella",
+      "cloudflare_radar",
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T14:50:45Z",
+    "reliability_score": 87
+  },
+  {
+    "domain": "api.no",
+    "ip": "87.238.38.2",
+    "ipv4": [
+      "87.238.38.2"
+    ],
+    "ipv6": [
+      "2a02:c0:ac::e51:1"
+    ],
+    "asn": 39029,
+    "org": "REDPILL-LINPRO Redpill Linpro AS",
+    "country_code": "NO",
+    "category": "dev_devops",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 301,
+    "server": "Varnish",
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-02-09T10:10:15Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 1043.34,
+    "rtt_ms": 74.19,
+    "stability_probes": 2,
+    "sources": [
+      "cisco_umbrella",
+      "cloudflare_radar",
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T14:50:46Z",
+    "reliability_score": 87
+  },
+  {
+    "domain": "ba.no",
+    "ip": "87.238.38.2",
+    "ipv4": [
+      "87.238.38.2"
+    ],
+    "ipv6": [],
+    "asn": 39029,
+    "org": "REDPILL-LINPRO Redpill Linpro AS",
+    "country_code": "NO",
+    "category": "regional_no",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 301,
+    "server": "Varnish",
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-01-17T09:30:44Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 36.37,
+    "rtt_ms": 74.39,
+    "stability_probes": 2,
+    "sources": [
+      "majestic",
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T14:54:14Z",
+    "reliability_score": 87
+  },
+  {
+    "domain": "uio.no",
+    "ip": "129.240.118.130",
+    "ipv4": [
+      "129.240.118.130"
+    ],
+    "ipv6": [
+      "2001:700:100:118::130"
+    ],
+    "asn": 224,
+    "org": "UNINETT - Sikt - Kunnskapssektorens Tjenesteleverandor",
+    "country_code": "NO",
+    "category": "regional_no",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_CHACHA20_POLY1305_SHA256",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 301,
+    "server": "nginx",
+    "cert_issuer": "Hellenic Academic and Research Institutions CA",
+    "cert_not_after": "2027-03-04T08:08:08Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 56.58,
+    "rtt_ms": 75.46,
+    "stability_probes": 2,
+    "sources": [
+      "cisco_umbrella",
+      "majestic",
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T14:49:55Z",
+    "reliability_score": 87
+  },
+  {
+    "domain": "fsweb.no",
+    "ip": "129.240.118.8",
+    "ipv4": [
+      "129.240.118.8"
+    ],
+    "ipv6": [
+      "2001:700:100:8040::88"
+    ],
+    "asn": 224,
+    "org": "UNINETT - Sikt - Kunnskapssektorens Tjenesteleverandor",
+    "country_code": "NO",
+    "category": "regional_no",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_CHACHA20_POLY1305_SHA256",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 200,
+    "server": "Apache",
+    "cert_issuer": "Hellenic Academic and Research Institutions CA",
+    "cert_not_after": "2027-03-11T07:58:50Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 1045.05,
+    "rtt_ms": 75.76,
+    "stability_probes": 2,
+    "sources": [
+      "crux",
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T14:55:16Z",
+    "reliability_score": 87
+  },
+  {
+    "domain": "unleash-hosted.com",
+    "ip": "194.63.248.52",
+    "ipv4": [
+      "194.63.248.52"
+    ],
+    "ipv6": [
+      "2a01:5b40:0:248::52"
+    ],
+    "asn": 12996,
+    "org": "DOMENESHOP Domeneshop AS",
+    "country_code": "NO",
+    "category": "cloud_infra",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 301,
+    "server": "openresty",
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-01-08T16:10:19Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 1042.26,
+    "rtt_ms": 75.93,
+    "stability_probes": 2,
+    "sources": [
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T15:05:24Z",
+    "reliability_score": 87
+  },
+  {
+    "domain": "dnns.no",
+    "ip": "151.252.14.26",
+    "ipv4": [
+      "151.252.14.26"
+    ],
+    "ipv6": [
+      "2a02:d140:2:3::c2"
+    ],
+    "asn": 49788,
+    "org": "NEXTHOP Nexthop AS",
+    "country_code": "NO",
+    "category": "regional_no",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 206,
+    "server": "nginx",
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-02-20T01:31:56Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 1048.29,
+    "rtt_ms": 78.95,
+    "stability_probes": 2,
+    "sources": [
+      "chromium_hsts",
+      "mozilla_hsts"
+    ],
+    "checked_at": "2026-12-14T14:56:37Z",
+    "reliability_score": 87
+  },
+  {
+    "domain": "skatteetaten.no",
+    "ip": "194.63.248.52",
+    "ipv4": [
+      "194.63.248.52"
+    ],
+    "ipv6": [
+      "2a01:5b40:0:248::52"
+    ],
+    "asn": 12996,
+    "org": "DOMENESHOP Domeneshop AS",
+    "country_code": "NO",
+    "category": "regional_no",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 301,
+    "server": "openresty",
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-02-22T17:24:20Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 1037.61,
+    "rtt_ms": 90.75,
+    "stability_probes": 2,
+    "sources": [
+      "majestic",
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T14:53:44Z",
+    "reliability_score": 84
+  },
+  {
+    "domain": "hiof.no",
+    "ip": "129.240.118.130",
+    "ipv4": [
+      "129.240.118.130"
+    ],
+    "ipv6": [
+      "2001:700:100:8040::130"
+    ],
+    "asn": 224,
+    "org": "UNINETT - Sikt - Kunnskapssektorens Tjenesteleverandor",
+    "country_code": "NO",
+    "category": "regional_no",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_CHACHA20_POLY1305_SHA256",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 301,
+    "server": "nginx",
+    "cert_issuer": "Hellenic Academic and Research Institutions CA",
+    "cert_not_after": "2027-03-26T10:03:34Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 56.95,
+    "rtt_ms": 119.57,
+    "stability_probes": 2,
+    "sources": [
+      "majestic",
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T14:53:49Z",
+    "reliability_score": 84
+  },
+  {
+    "domain": "sparebank1.no",
+    "ip": "193.212.175.221",
+    "ipv4": [
+      "193.212.175.221"
+    ],
+    "ipv6": [],
+    "asn": 2119,
+    "org": "TELENOR-NORGE-AS Telenor Norge AS",
+    "country_code": "NO",
+    "category": "ecommerce_fintech_saas",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 302,
+    "server": "Apache",
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-01-18T04:15:36Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 1070.36,
+    "rtt_ms": 131.56,
+    "stability_probes": 2,
+    "sources": [
+      "cisco_umbrella",
+      "majestic",
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T14:50:30Z",
+    "reliability_score": 84
+  },
+  {
+    "domain": "adressa.no",
+    "ip": "193.161.16.50",
+    "ipv4": [
+      "193.161.16.50"
+    ],
+    "ipv6": [],
+    "asn": 2116,
+    "org": "GlobalConnect-AS2116 GLOBALCONNECT AS",
+    "country_code": "NO",
+    "category": "regional_no",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 302,
+    "server": "BigIP",
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2026-12-24T10:28:22Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 40.27,
+    "rtt_ms": 133.11,
+    "stability_probes": 2,
+    "sources": [
+      "cloudflare_radar",
+      "majestic",
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T14:50:22Z",
+    "reliability_score": 84
+  },
+  {
+    "domain": "chipset.no",
+    "ip": "194.32.107.224",
+    "ipv4": [
+      "194.32.107.224"
+    ],
+    "ipv6": [
+      "2a03:94e0:ffff:194:32:107:0:224"
+    ],
+    "asn": 56655,
+    "org": "GIGAHOST Gigahost AS",
+    "country_code": "NO",
+    "category": "regional_no",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 206,
+    "server": "nginx",
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-02-06T22:10:17Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 73.17,
+    "rtt_ms": 135.87,
+    "stability_probes": 2,
+    "sources": [
+      "chromium_hsts",
+      "mozilla_hsts"
+    ],
+    "checked_at": "2026-12-14T14:56:19Z",
+    "reliability_score": 84
+  },
+  {
+    "domain": "usn.no",
+    "ip": "80.239.119.74",
+    "ipv4": [
+      "80.239.119.74"
+    ],
+    "ipv6": [],
+    "asn": 25400,
+    "org": "TELIA-NORWAY-AS Telia Norge AS",
+    "country_code": "NO",
+    "category": "regional_no",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 403,
+    "server": "Apache",
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-02-26T04:55:46Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 1060.84,
+    "rtt_ms": 1135.32,
+    "stability_probes": 1,
+    "sources": [
+      "majestic",
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T14:54:12Z",
+    "reliability_score": 64
+  }
+]

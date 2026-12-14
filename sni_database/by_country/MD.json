@@ -1,0 +1,71 @@
+[
+  {
+    "domain": "crackstreams.mx",
+    "ip": "213.111.166.58",
+    "ipv4": [
+      "213.111.166.58"
+    ],
+    "ipv6": [],
+    "asn": 200019,
+    "org": "AlexHost ALEXHOST S.R.L.",
+    "country_code": "MD",
+    "category": "media_news",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_CHACHA20_POLY1305_SHA256",
+    "ocsp_stapling": false,
+    "http3": true,
+    "http_status": 301,
+    "server": "LiteSpeed",
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-02-01T17:47:23Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 1088.79,
+    "rtt_ms": 138.31,
+    "stability_probes": 2,
+    "sources": [
+      "crux",
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T14:54:34Z",
+    "reliability_score": 89
+  },
+  {
+    "domain": "javrank.com",
+    "ip": "176.125.243.24",
+    "ipv4": [
+      "176.125.243.24"
+    ],
+    "ipv6": [],
+    "asn": 200019,
+    "org": "AlexHost ALEXHOST S.R.L.",
+    "country_code": "MD",
+    "category": "general_web",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 200,
+    "server": "nginx",
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-03-10T13:14:18Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 1095.57,
+    "rtt_ms": 143.47,
+    "stability_probes": 2,
+    "sources": [
+      "crux"
+    ],
+    "checked_at": "2026-12-14T15:06:40Z",
+    "reliability_score": 84
+  }
+]

@@ -15,6 +15,7 @@ from reality_checker.config import (
     SUBNET_STATUS_WARNING,
     WEIGHTS,
 )
+from reality_checker.ui.tokens import PALETTE
 
 
 @dataclass
@@ -341,17 +342,17 @@ class BanRiskEngine:
             avg_risk = round(avg_risk, 1)
 
         if avg_risk is None:
-            status, title, color = SUBNET_STATUS_INSUFFICIENT, "Недостаточно данных", "#94a3b8"
+            status, title, color = SUBNET_STATUS_INSUFFICIENT, "Недостаточно данных", PALETTE["text-sub"]
         elif avg_risk >= 60 or len(mismatches) >= 25 or (len(mismatches) >= 5 and mismatch_ratio >= 0.40):
-            status, title, color = SUBNET_STATUS_DOOMED, "Заметные расхождения", "#ef4444"
+            status, title, color = SUBNET_STATUS_DOOMED, "Заметные расхождения", PALETTE["bad"]
         elif mismatches or avg_risk >= 30:
-            status, title, color = SUBNET_STATUS_WARNING, "Есть расхождения", "#f59e0b"
+            status, title, color = SUBNET_STATUS_WARNING, "Есть расхождения", PALETTE["warn"]
         elif classified < len(active_tls) or any(
             not r.tls_version and r.tcp_443_status != "REFUSED" for r in results
         ):
-            status, title, color = SUBNET_STATUS_INSUFFICIENT, "Недостаточно данных", "#94a3b8"
+            status, title, color = SUBNET_STATUS_INSUFFICIENT, "Недостаточно данных", PALETTE["text-sub"]
         else:
-            status, title, color = SUBNET_STATUS_CLEAN, "Расхождений не найдено", "#10b981"
+            status, title, color = SUBNET_STATUS_CLEAN, "Расхождений не найдено", PALETTE["ok"]
 
         return SubnetVerdict(
             status=status,

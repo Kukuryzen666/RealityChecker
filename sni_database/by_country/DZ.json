@@ -1,0 +1,72 @@
+[
+  {
+    "domain": "ouedkniss.com",
+    "ip": "197.112.49.33",
+    "ipv4": [
+      "197.112.49.33",
+      "197.112.49.34"
+    ],
+    "ipv6": [],
+    "asn": 36947,
+    "org": "Telecom Algeria - Telecom Algeria",
+    "country_code": "DZ",
+    "category": "general_web",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 301,
+    "server": null,
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-03-12T11:12:31Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 95.96,
+    "rtt_ms": 200.06,
+    "stability_probes": 2,
+    "sources": [
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T15:04:49Z",
+    "reliability_score": 81
+  },
+  {
+    "domain": "www.ouedkniss.com",
+    "ip": "197.112.49.33",
+    "ipv4": [
+      "197.112.49.33",
+      "197.112.49.34"
+    ],
+    "ipv6": [],
+    "asn": 36947,
+    "org": "Telecom Algeria - Telecom Algeria",
+    "country_code": "DZ",
+    "category": "general_web",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 206,
+    "server": null,
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-03-12T11:12:31Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 100.72,
+    "rtt_ms": 205.98,
+    "stability_probes": 2,
+    "sources": [
+      "crux"
+    ],
+    "checked_at": "2026-12-14T15:02:44Z",
+    "reliability_score": 81
+  }
+]

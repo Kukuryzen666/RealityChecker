@@ -1,0 +1,70 @@
+[
+  {
+    "domain": "virtualcampus.kcau.ac.ke",
+    "ip": "197.136.17.188",
+    "ipv4": [
+      "197.136.17.188"
+    ],
+    "ipv6": [],
+    "asn": 36914,
+    "org": "Kenya Education Network - Kenya Education Network",
+    "country_code": "KE",
+    "category": "education_research",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 200,
+    "server": "Apache",
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-01-15T04:22:34Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 1240.52,
+    "rtt_ms": 408.97,
+    "stability_probes": 2,
+    "sources": [
+      "crux"
+    ],
+    "checked_at": "2026-12-14T15:07:24Z",
+    "reliability_score": 79
+  },
+  {
+    "domain": "hef.co.ke",
+    "ip": "41.89.1.237",
+    "ipv4": [
+      "41.89.1.237"
+    ],
+    "ipv6": [],
+    "asn": 36914,
+    "org": "Kenya Education Network - Kenya Education Network",
+    "country_code": "KE",
+    "category": "general_web",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 500,
+    "server": "nginx",
+    "cert_issuer": "DigiCert Inc",
+    "cert_not_after": "2027-02-08T23:59:59Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 226.67,
+    "rtt_ms": 457.32,
+    "stability_probes": 1,
+    "sources": [
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T15:09:14Z",
+    "reliability_score": 62
+  }
+]

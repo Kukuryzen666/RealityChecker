@@ -1,0 +1,36 @@
+[
+  {
+    "domain": "my.hemis.uz",
+    "ip": "89.249.63.148",
+    "ipv4": [
+      "89.249.63.148"
+    ],
+    "ipv6": [],
+    "asn": 8193,
+    "org": "BRM-AS \"Uzbektelekom\" Joint Stock Company",
+    "country_code": "UZ",
+    "category": "general_web",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 206,
+    "server": "nginx",
+    "cert_issuer": "DigiCert Inc",
+    "cert_not_after": "2027-01-30T23:59:59Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 57.17,
+    "rtt_ms": 113.52,
+    "stability_probes": 2,
+    "sources": [
+      "crux"
+    ],
+    "checked_at": "2026-12-14T15:06:52Z",
+    "reliability_score": 84
+  }
+]

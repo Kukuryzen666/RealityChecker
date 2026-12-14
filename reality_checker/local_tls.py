@@ -1,0 +1,314 @@
+import asyncio
+import hashlib
+import ipaddress
+import json
+import math
+import re
+import socket
+import ssl
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .geo_traceroute import save_json
+
+
+def service_host(value):
+    try:
+        return str(ipaddress.ip_address(value))
+    except ValueError:
+        host = value.removesuffix(".").encode("idna").decode("ascii").lower()
+        if (len(host) > 253 or re.fullmatch(r"[0-9.]+", host)
+                or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+                       for label in host.split("."))):
+            raise ValueError("Expected one hostname or IP address") from None
+        return host
+
+
+async def connect_service(host, port, timeout):
+    loop = asyncio.get_running_loop()
+    addresses = await loop.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    if not addresses:
+        raise OSError("No address found")
+    deadline = loop.time() + timeout
+    for i, (family, kind, proto, _, address) in enumerate(addresses):
+        sock = socket.socket(family, kind, proto)
+        sock.setblocking(False)
+        start = loop.time()
+        try:
+            budget = (deadline - start) / (len(addresses) - i)
+            await asyncio.wait_for(loop.sock_connect(sock, address), budget)
+            return sock, loop.time() - start
+        except (OSError, asyncio.TimeoutError):
+            sock.close()
+            if i == len(addresses) - 1:
+                raise
+        except BaseException:
+            sock.close()
+            raise
+
+
+async def local_tls(host, port, cafile, timeout, server_name=None):
+    context = ssl.create_default_context(cafile=cafile)
+    context.set_alpn_protocols(["h2", "http/1.1"])
+    loop = asyncio.get_running_loop()
+    sock, elapsed = await asyncio.wait_for(connect_service(host, port, timeout), timeout)
+    try:
+        connected = loop.time()
+        _, writer = await asyncio.wait_for(
+            asyncio.open_connection(sock=sock, ssl=context, server_hostname=server_name or host),
+            timeout,
+        )
+    except BaseException:
+        sock.close()
+        raise
+    try:
+        ready = loop.time()
+        tls = writer.get_extra_info("ssl_object")
+        cert = tls.getpeercert()
+        return {
+            "Peer IP": writer.get_extra_info("peername")[0],
+            "TCP connect (ms)": round(elapsed * 1000, 3),
+            "TLS handshake (ms)": round((ready - connected) * 1000, 3),
+            "TLS version": tls.version(),
+            "ALPN": tls.selected_alpn_protocol(),
+            "Cipher": tls.cipher()[0],
+            "Key exchange": tls.group() if hasattr(tls, "group") else None,
+            "Chain and hostname": "Verified",
+            "SAN": ", ".join(name for _, name in cert.get("subjectAltName", ())),
+            "Expires": cert.get("notAfter"),
+        }
+    finally:
+        writer.close()
+        try:
+            await asyncio.wait_for(writer.wait_closed(), min(timeout, 1))
+        except (asyncio.TimeoutError, OSError):
+            writer.transport.abort()
+
+
+def cache_path(host, identity, port):
+    cache_id = host if identity == host else f"{host}\0{identity}"
+    key = "localhost" if cache_id == "localhost" else hashlib.sha256(cache_id.encode()).hexdigest()
+    return Path.home() / ".reality" / f"{key}-{port}.json"
+
+
+def read_cache(cache, host, identity, port):
+    data = json.loads(cache.read_text(encoding="utf-8"))
+    if (not isinstance(data, dict) or data.get("Port") != port or data.get("Host", "localhost") != host
+            or data.get("Server name", host) != identity):
+        raise ValueError("Cache identity mismatch")
+    if not isinstance(data.get("TLS"), dict):
+        raise ValueError("Invalid local TLS cache")
+    return data
+
+
+def service_report(target, port, cafile, timeout, offline, server_name=None):
+    host = service_host(target)
+    identity = dns_identity(server_name) if server_name is not None else host
+    cache = cache_path(host, identity, port)
+    if offline:
+        data = read_cache(cache, host, identity, port)
+    else:
+        data = {"Host": host, "Server name": identity, "Port": port, "Checked UTC": datetime.now(timezone.utc).isoformat(),
+                "Trust": str(cafile) if cafile else "System", "TLS": {}}
+        try:
+            data["TLS"] = asyncio.run(local_tls(host, port, cafile, timeout, server_name=identity))
+        except asyncio.TimeoutError:
+            data["Error"] = "Connection or handshake timed out"
+        except OSError as exc:
+            data["Error"] = str(exc)
+        save_json(cache, data)
+    tls = data.pop("TLS")
+    data["Source"] = "Cached" if offline else "Live"
+    return {"Localhost" if host == "localhost" else "Service": data, "TLS": tls}
+
+
+def dns_identity(value):
+    name = service_host(value)
+    try:
+        ipaddress.ip_address(name)
+    except ValueError:
+        return name
+    raise ValueError("SNI requires a DNS name")
+
+
+def compatible_tls(tls):
+    return tls.get("TLS version") == "TLSv1.3" and tls.get("ALPN") == "h2"
+
+
+async def probe_sni_candidates(rows, target, port, cafile, timeout, on_progress=None):
+    from .batch import collect_results
+
+    limit = asyncio.Semaphore(32)
+
+    async def probe(row):
+        local = row.get("affinity")
+        try:
+            name = dns_identity(row["domain"])
+            host, dest_port = (str(target), port) if local else (name, 443)
+            async with limit:
+                tls = await local_tls(host, dest_port, cafile, timeout, server_name=name)
+        except (OSError, asyncio.TimeoutError, ValueError):
+            return None
+        if not compatible_tls(tls) or tls.get("Chain and hostname") != "Verified":
+            return None
+        if not local and tls.get("Peer IP") == str(target):
+            local = "IP"
+        return {"Server name": name, "Scope": local or "External", "Port": dest_port,
+                "ASN": row.get("asn"), "Country": row.get("country_code"), "Type": row.get("hosting_type"),
+                **{k: tls.get(k) for k in ("Peer IP", "TLS version", "ALPN", "Key exchange",
+                                           "TCP connect (ms)", "TLS handshake (ms)", "Chain and hostname")}}
+
+    matches = []
+    completed = 0
+    for local in (True, False):
+        group = [r for r in rows if bool(r.get("affinity")) == local]
+        if not group:
+            continue
+
+        def update(done, total, hits, item):
+            on_progress(completed + done, len(rows), len(matches) + hits, item)
+
+        results = await collect_results(group, probe, update if on_progress else None, label=lambda r: r["domain"])
+        matches.extend(row for row in results if row)
+        completed += len(group)
+    return sorted(matches, key=lambda r: (("IP", "/24", "External").index(r["Scope"]),
+                                         r["TLS handshake (ms)"] is None, r["TLS handshake (ms)"]))
+
+
+def saved_names(path, port):
+    text = path.read_text(encoding="utf-8-sig")
+    if path.suffix.lower() == ".json" or text.lstrip().startswith(("[", "{")):
+        items = json.loads(text)
+        if isinstance(items, dict):
+            items = items.get("domains")
+        if not isinstance(items, list):
+            raise ValueError("Expected a JSON array of domain names")
+    else:
+        items = [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+    names = {}
+    for item in items:
+        if not isinstance(item, str):
+            raise ValueError("Expected a domain name string")
+        name = item.strip()
+        if name.count(":") == 1:
+            name = name.removesuffix(f":{port}")
+        names[dns_identity(name)] = None
+    if not names:
+        raise ValueError("No domain names in SNI file")
+    return names
+
+
+def cached_batch(target, port, sni_file=None, with_subnet=False, sni=None):
+    summary = {"Source": "Cached", "Port": port, "Missing": 0, "Invalid": 0, "Failed": 0, "Incompatible": 0}
+    if sni_file:
+        if sni or with_subnet or "/" in target:
+            raise ValueError("--sni-file requires one target without --sni or --with-subnet")
+        host = service_host(target)
+        names = saved_names(sni_file, port)
+        entries = ((host, name) for name in names)
+        summary.update(Target=host, Total=len(names))
+    else:
+        if with_subnet:
+            target = str(ipaddress.IPv4Address(target))
+            summary["Target"] = target
+        network = ipaddress.ip_network(f"{target}/24" if with_subnet else target, strict=False)
+        if network.num_addresses > 256 or port != 443:
+            raise ValueError("Expected at most 256 addresses on port 443")
+        identity = dns_identity(sni) if sni else None
+        entries = ((str(address), identity or str(address)) for address in network)
+        summary.update(Network=str(network), Total=network.num_addresses)
+
+    rows = []
+    for host, name in entries:
+        try:
+            data = read_cache(cache_path(host, name, port), host, name, port)
+        except FileNotFoundError:
+            status = "Missing"
+        except (OSError, ValueError, RecursionError):
+            status = "Invalid"
+        else:
+            tls = data["TLS"]
+            elapsed = tls.get("TCP connect (ms)")
+            labels = (data.get("Checked UTC"), tls.get("Key exchange"), tls.get("ALPN"))
+            if "Error" in data:
+                status = "Failed"
+            elif (any(v is not None and (not isinstance(v, str) or not v.isprintable()) for v in labels)
+                  or (elapsed is not None and (type(elapsed) not in (int, float) or elapsed < 0
+                                               or isinstance(elapsed, float) and not math.isfinite(elapsed)))):
+                status = "Invalid"
+            elif (tls.get("Chain and hostname") != "Verified" or tls.get("TLS version") != "TLSv1.3"
+                  or (sni_file and tls.get("ALPN") != "h2")):
+                status = "Incompatible"
+            else:
+                status = "Matched"
+                rows.append({"Host": host, "Server name": name, "Checked UTC": data.get("Checked UTC"),
+                             "TLS version": tls["TLS version"], "ALPN": tls.get("ALPN"),
+                             "Key exchange": tls.get("Key exchange"), "TCP connect (ms)": elapsed})
+        if status != "Matched":
+            summary[status] += 1
+        if with_subnet and host == target:
+            summary["Target status"] = status
+    summary["Matched"] = len(rows)
+    return {"Batch": summary, "Matches": rows}
+
+
+async def live_batch(target, port, sni_file=None, with_subnet=False, sni=None,
+                     timeout=2.0, concurrency=32, cafile=None, on_progress=None):
+    from .batch import collect_results
+    from .geo_traceroute import save_json
+
+    if sni_file:
+        if sni or with_subnet or "/" in target:
+            raise ValueError("--sni-file requires one target without --sni or --with-subnet")
+        host = service_host(target)
+        entries = [(host, name) for name in saved_names(sni_file, port)]
+        summary = {"Source": "Live", "Port": port, "Target": host, "Total": len(entries),
+                   "Missing": 0, "Invalid": 0, "Failed": 0, "Incompatible": 0, "Matched": 0}
+    else:
+        if with_subnet:
+            target = str(ipaddress.IPv4Address(target))
+        network = ipaddress.ip_network(f"{target}/24" if with_subnet else target, strict=False)
+        if network.version != 4 or network.num_addresses > 256:
+            raise ValueError("Expected an IPv4 /24 or smaller")
+        identity = dns_identity(sni) if sni else None
+        entries = [(str(address), identity or str(address)) for address in network]
+        summary = {"Source": "Live", "Port": port, "Network": str(network), "Total": len(entries),
+                   "Missing": 0, "Invalid": 0, "Failed": 0, "Incompatible": 0, "Matched": 0}
+        if with_subnet:
+            summary["Target"] = str(ipaddress.ip_address(target))
+
+    limit = asyncio.Semaphore(concurrency)
+
+    async def probe(entry):
+        host, name = entry
+        data = {"Host": host, "Server name": name, "Port": port,
+                "Checked UTC": datetime.now(timezone.utc).isoformat(),
+                "Trust": str(cafile) if cafile else "System", "TLS": {}}
+        async with limit:
+            try:
+                data["TLS"] = await local_tls(host, port, cafile, timeout, server_name=name)
+            except asyncio.TimeoutError:
+                data["Error"] = "Connection or handshake timed out"
+            except (OSError, ssl.SSLError) as exc:
+                data["Error"] = str(exc)
+        save_json(cache_path(host, name, port), data)
+        tls = data["TLS"]
+        if "Error" in data:
+            return None, "Failed"
+        if not compatible_tls(tls):
+            return None, "Incompatible"
+        return {"Host": host, "Server name": name, "Checked UTC": data["Checked UTC"],
+                "TLS version": tls["TLS version"], "ALPN": tls["ALPN"],
+                "Key exchange": tls.get("Key exchange"), "TCP connect (ms)": tls.get("TCP connect (ms)")}, "Matched"
+
+    results = await collect_results(entries, probe, on_progress, lambda result: result[0],
+                                    lambda entry: entry[1] if sni_file else entry[0])
+    rows = []
+    for (host, _), (row, status) in zip(entries, results):
+        if with_subnet and host == target:
+            summary["Target status"] = status
+        summary[status] += 1
+        if row:
+            rows.append(row)
+    summary["Matched"] = len(rows)
+    return {"Batch": summary, "Matches": rows}

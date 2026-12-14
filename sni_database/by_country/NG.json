@@ -1,0 +1,70 @@
+[
+  {
+    "domain": "ngren.edu.ng",
+    "ip": "154.68.232.65",
+    "ipv4": [
+      "154.68.232.65"
+    ],
+    "ipv6": [],
+    "asn": 37661,
+    "org": "Nigerian Research and Education Network Limited by Guarantee - Nigerian Research and Education Network Limited by Guarantee",
+    "country_code": "NG",
+    "category": "education_research",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 206,
+    "server": "nginx",
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-02-08T04:45:21Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 166.72,
+    "rtt_ms": 335.41,
+    "stability_probes": 2,
+    "sources": [
+      "community_zsigoio"
+    ],
+    "checked_at": "2026-12-14T14:58:14Z",
+    "reliability_score": 79
+  },
+  {
+    "domain": "nysc.org.ng",
+    "ip": "102.216.134.61",
+    "ipv4": [
+      "102.216.134.61"
+    ],
+    "ipv6": [],
+    "asn": 329023,
+    "org": "Treten Networks Limited - Treten Networks Limited",
+    "country_code": "NG",
+    "category": "general_web",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "ocsp_stapling": true,
+    "http3": false,
+    "http_status": 404,
+    "server": null,
+    "cert_issuer": "DigiCert Inc",
+    "cert_not_after": "2027-03-02T23:59:59Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 1186.23,
+    "rtt_ms": 1379.2,
+    "stability_probes": 1,
+    "sources": [
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T15:05:51Z",
+    "reliability_score": 75
+  }
+]

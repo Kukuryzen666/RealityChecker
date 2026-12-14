@@ -1,5 +1,6 @@
 # Database & Scanned Output Files
 *.db
+*.exe
 *.db-journal
 *.db-wal
 *.db-shm
@@ -13,6 +14,7 @@ active_reality.txt
 all_reality.txt
 reports/scan_*.html
 reports/test.*
+reports/*preview*
 
 # Local archive / drafts
 v1/
@@ -27,9 +29,17 @@ __pycache__/
 venv/
 .venv/
 env/
+.reality/
 
 # IDE
 .idea/
 .vscode/
 *.sublime-project
 *.sublime-workspace
+
+# SNI Harvester raw cache & compiled scanner binary
+sni_database/scanner_tool/*
+!sni_database/scanner_tool/*.py
+!sni_database/scanner_tool/*.go
+!sni_database/scanner_tool/go.mod
+!sni_database/scanner_tool/README.md

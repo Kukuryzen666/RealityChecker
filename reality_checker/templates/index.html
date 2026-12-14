@@ -3,37 +3,49 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>RealityChecker v3.2 — Аудит подсетей VLESS-Reality & ASN Сканер</title>
+    <title>Reality — Web Dashboard</title>
     <style>
         :root {
-            --bg: #090d16;
-            --card-bg: #121826;
-            --card-hover: #162032;
-            --border: #222f44;
-            --text-main: #f0f6fc;
-            --text-sub: #94a3b8;
-            --accent: #38bdf8;
-            --green: #22c55e;
-            --green-bg: rgba(34, 197, 94, 0.12);
-            --yellow: #f59e0b;
-            --yellow-bg: rgba(245, 158, 11, 0.12);
-            --red: #ef4444;
-            --red-bg: rgba(239, 68, 68, 0.12);
+            --bg: var(--color-bg, #080c14);
+            --card-bg: var(--color-surface, #0f1724);
+            --card-hover: var(--color-surface-2, #152033);
+            --border: var(--color-border, #223148);
+            --text-main: var(--color-text, #eef4fb);
+            --text-sub: var(--color-text-sub, #9fb0c7);
+            --accent: var(--color-accent, #38bdf8);
+            --green: var(--color-ok, #34d399);
+            --green-bg: rgba(52, 211, 153, 0.12);
+            --yellow: var(--color-warn, #fbbf24);
+            --yellow-bg: rgba(251, 191, 36, 0.12);
+            --red: var(--color-bad, #f87171);
+            --red-bg: rgba(248, 113, 113, 0.12);
             --purple: #a855f7;
             --purple-bg: rgba(168, 85, 247, 0.12);
-            --blue: #3b82f6;
-            --blue-bg: rgba(59, 130, 246, 0.12);
+            --blue: var(--color-info, #60a5fa);
+            --blue-bg: rgba(96, 165, 250, 0.12);
+            --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
         }
-        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-        body { background: var(--bg); color: var(--text-main); padding: 24px 20px; line-height: 1.5; min-height: 100vh; }
+        /*__DESIGN_TOKENS__*/
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: var(--font-sans); }
+        body {
+            background:
+                radial-gradient(1100px 520px at 12% -10%, rgba(56, 189, 248, 0.10), transparent 60%),
+                var(--bg);
+            color: var(--text-main);
+            padding: 24px 20px;
+            line-height: 1.5;
+            min-height: 100vh;
+            -webkit-font-smoothing: antialiased;
+        }
         .wrapper { max-width: 1320px; margin: 0 auto; }
 
         /* Header */
-        header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+        header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--border); gap: 16px; flex-wrap: wrap; }
         .brand { display: flex; align-items: center; gap: 12px; }
-        .brand-icon { font-size: 28px; background: rgba(56, 189, 248, 0.15); border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 10px; width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; }
+        .brand-icon { font-size: 14px; font-weight: 800; letter-spacing: -0.3px; background: linear-gradient(145deg, rgba(56, 189, 248, 0.22), rgba(56, 189, 248, 0.04)); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 11px; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--accent); }
         .brand-title h1 { font-size: 20px; font-weight: 800; letter-spacing: -0.3px; display: flex; align-items: center; gap: 8px; }
-        .brand-title h1 .ver { font-size: 11px; background: #0369a1; color: #bae6fd; padding: 2px 7px; border-radius: 20px; font-weight: 700; }
+        .brand-title h1 .ver { font-size: 11px; background: rgba(56, 189, 248, 0.12); color: var(--accent); border: 1px solid rgba(56, 189, 248, 0.3); padding: 2px 7px; border-radius: 20px; font-weight: 700; }
         .brand-title p { font-size: 12px; color: var(--text-sub); margin-top: 2px; }
         .header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
         .btn-action { background: var(--card-bg); border: 1px solid var(--border); color: var(--text-main); padding: 7px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; transition: all 0.2s; display: inline-flex; align-items: center; gap: 6px; }
@@ -52,28 +64,29 @@
 
         /* Search / Input Panel */
         .panel { background: var(--card-bg); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 20px; }
-        .scan-inputs { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 12px; align-items: end; }
+        .scan-inputs { display: grid; grid-template-columns: minmax(0, 2fr) 160px auto; gap: 12px; align-items: end; }
         @media (max-width: 900px) { .scan-inputs { grid-template-columns: 1fr; } }
         .input-group label { display: block; font-size: 12px; font-weight: 700; color: var(--text-sub); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.5px; }
-        .input-field { width: 100%; background: #090d16; border: 1px solid var(--border); color: #fff; padding: 10px 14px; border-radius: 8px; font-size: 14px; outline: none; transition: border-color 0.2s; }
-        .input-field:focus { border-color: var(--accent); }
-        .btn-scan { background: #0284c7; color: #fff; border: none; padding: 11px 22px; border-radius: 8px; font-size: 14px; font-weight: 700; cursor: pointer; display: flex; align-items: center; gap: 8px; white-space: nowrap; height: 42px; transition: background 0.2s; }
-        .btn-scan:hover { background: #0369a1; }
-        .btn-scan.danger { background: #dc2626; }
-        .btn-scan.danger:hover { background: #b91c1c; }
+        .input-field { width: 100%; background: var(--color-bg, #080c14); border: 1px solid var(--border); color: var(--text-main); padding: 10px 14px; border-radius: 8px; font-size: 14px; outline: none; transition: border-color 0.2s, box-shadow 0.2s; }
+        .input-field:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.14); }
+        .btn-scan { background: var(--accent); color: #04121f; border: none; padding: 11px 22px; border-radius: 8px; font-size: 14px; font-weight: 800; cursor: pointer; display: flex; align-items: center; gap: 8px; white-space: nowrap; height: 42px; transition: background 0.2s; }
+        .btn-scan:hover { background: var(--color-accent-strong, #0ea5e9); }
+        .btn-scan.danger { background: var(--red); color: #1a0505; }
+        .btn-scan.danger:hover { filter: brightness(1.08); }
+        .btn-action:focus-visible, .btn-scan:focus-visible, .tab-btn:focus-visible, .pill-btn:focus-visible, .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
         .extra-options { display: flex; gap: 18px; margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.06); font-size: 13px; color: var(--text-sub); flex-wrap: wrap; }
         .extra-options label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
         .extra-options input[type="checkbox"] { accent-color: var(--accent); cursor: pointer; }
 
         /* Progress Bar */
-        .progress-box { margin-top: 16px; padding: 12px 16px; background: #090d16; border-radius: 8px; border: 1px solid var(--border); display: none; }
+        .progress-box { margin-top: 16px; padding: 12px 16px; background: var(--color-bg, #080c14); border-radius: 8px; border: 1px solid var(--border); display: none; }
         .progress-labels { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
-        .progress-track { height: 8px; background: #1e293b; border-radius: 4px; overflow: hidden; }
-        .progress-bar { height: 100%; width: 0%; background: linear-gradient(90deg, #0284c7, #38bdf8); transition: width 0.3s; }
+        .progress-track { height: 8px; background: var(--color-surface-2, #152033); border-radius: 4px; overflow: hidden; }
+        .progress-bar { height: 100%; width: 0%; background: linear-gradient(90deg, var(--color-accent-strong, #0ea5e9), var(--accent)); transition: width 0.3s; }
 
-        /* Big Subnet Doom Verdict Banner */
-        .verdict-banner { border-radius: 12px; padding: 18px 22px; margin-bottom: 20px; display: none; border-width: 2px; border-style: solid; animation: fadeIn 0.4s ease; }
+        /* Big subnet verdict banner */
+        .verdict-banner { border-radius: 14px; padding: 18px 22px; margin-bottom: 20px; display: none; border: 1px solid var(--border); border-left: 3px solid var(--accent); background: var(--card-bg); animation: fadeIn 0.4s ease; }
         .verdict-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
         .verdict-title { font-size: 20px; font-weight: 900; letter-spacing: -0.3px; display: flex; align-items: center; gap: 10px; }
         .verdict-text { font-size: 14px; line-height: 1.6; color: #e2e8f0; }
@@ -91,25 +104,31 @@
         .pill-filters { display: flex; gap: 6px; flex-wrap: wrap; }
         .pill-btn { background: var(--card-bg); border: 1px solid var(--border); color: var(--text-sub); padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; transition: all 0.2s; }
         .pill-btn:hover { color: var(--text-main); }
-        .pill-btn.active { background: #0284c7; border-color: #0284c7; color: #fff; }
+        .pill-btn.active { background: var(--accent); border-color: var(--accent); color: #04121f; }
 
         /* Main Data Table */
-        .table-wrap { background: var(--card-bg); border: 1px solid var(--border); border-radius: 12px; overflow-x: auto; box-shadow: 0 4px 16px rgba(0,0,0,0.2); }
+        .table-wrap { background: var(--card-bg); border: 1px solid var(--border); border-radius: 12px; overflow: auto; max-height: 72vh; box-shadow: 0 4px 16px rgba(0,0,0,0.2); }
         table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
-        th { background: #0e1420; color: var(--text-sub); padding: 12px 14px; font-size: 11px; text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px; border-bottom: 1px solid var(--border); }
+        th { position: sticky; top: 0; z-index: 2; background: var(--card-hover); color: var(--text-sub); padding: 12px 14px; font-size: 11px; text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px; border-bottom: 1px solid var(--border); white-space: nowrap; }
         td { padding: 12px 14px; border-bottom: 1px solid rgba(255, 255, 255, 0.04); vertical-align: middle; }
         tr.clickable { cursor: pointer; transition: background 0.15s; }
         tr.clickable:hover td { background: rgba(56, 189, 248, 0.05); }
 
-        /* Badges */
-        .badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; white-space: nowrap; }
-        .badge-reality { background: var(--red-bg); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); }
-        .badge-cdn { background: var(--blue-bg); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.3); }
-        .badge-native { background: var(--green-bg); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.3); }
-        .badge-gray { background: rgba(255, 255, 255, 0.06); color: #94a3b8; border: 1px solid rgba(255, 255, 255, 0.1); }
-        .badge-yellow { background: var(--yellow-bg); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3); }
+        /* Badges: one role vocabulary shared with CLI and the HTML report */
+        .badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; border: 1px solid transparent; }
+        .badge-bad { background: rgba(248, 113, 113, 0.10); color: var(--red); border-color: rgba(248, 113, 113, 0.30); }
+        .badge-warn { background: rgba(251, 191, 36, 0.10); color: var(--yellow); border-color: rgba(251, 191, 36, 0.30); }
+        .badge-ok { background: rgba(52, 211, 153, 0.10); color: var(--green); border-color: rgba(52, 211, 153, 0.30); }
+        .badge-info { background: rgba(96, 165, 250, 0.10); color: var(--blue); border-color: rgba(96, 165, 250, 0.30); }
+        .badge-muted { background: rgba(159, 176, 199, 0.08); color: var(--text-sub); border-color: rgba(159, 176, 199, 0.22); }
+        /* Legacy aliases kept for cached pages / older JS branches */
+        .badge-reality { background: rgba(248, 113, 113, 0.10); color: var(--red); border-color: rgba(248, 113, 113, 0.30); }
+        .badge-cdn { background: rgba(96, 165, 250, 0.10); color: var(--blue); border-color: rgba(96, 165, 250, 0.30); }
+        .badge-native { background: rgba(52, 211, 153, 0.10); color: var(--green); border-color: rgba(52, 211, 153, 0.30); }
+        .badge-gray { background: rgba(159, 176, 199, 0.08); color: var(--text-sub); border-color: rgba(159, 176, 199, 0.22); }
+        .badge-yellow { background: rgba(251, 191, 36, 0.10); color: var(--yellow); border-color: rgba(251, 191, 36, 0.30); }
 
-        .mono { font-family: ui-monospace, Menlo, Monaco, Consolas, monospace; }
+        .mono { font-family: var(--font-mono); }
 
         /* Per-IP Details Modal */
         .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.75); display: none; align-items: center; justify-content: center; z-index: 1000; padding: 20px; backdrop-filter: blur(4px); }
@@ -150,25 +169,25 @@
     <div class="wrapper">
         <header>
             <div class="brand">
-                <div class="brand-icon">⚡</div>
+                <div class="brand-icon">RC</div>
                 <div class="brand-title">
-                    <h1>RealityChecker <span class="ver">v3.2</span></h1>
+                    <h1>Reality <span class="ver">v{{VERSION}}</span></h1>
                     <p>Проверка TLS, сертификатов и DNS в подсетях</p>
                 </div>
             </div>
             <div class="header-actions">
-                <a href="/api/export/html" class="btn-action" target="_blank">📄 Интерактивный HTML</a>
-                <a href="/api/export/csv" class="btn-action">📊 Скачать CSV</a>
-                <a href="/api/export/json" class="btn-action">📦 JSON</a>
-                <a href="/api/export/txt" class="btn-action">📜 Наблюдения (.txt)</a>
+                <a href="/api/export/html" class="btn-action" target="_blank">HTML-отчёт</a>
+                <a href="/api/export/csv" class="btn-action">CSV</a>
+                <a href="/api/export/json" class="btn-action">JSON</a>
+                <a href="/api/export/txt" class="btn-action">Наблюдения (.txt)</a>
             </div>
         </header>
 
         <!-- Navigation Tabs -->
         <div class="nav-tabs">
-            <button class="tab-btn active" onclick="switchTab('scanTab', this)">🎯 Сканирование подсети</button>
-            <button class="tab-btn" onclick="switchTab('dbTab', this)">🗄️ База наблюдений <span class="badge-count" id="navDbCount">...</span></button>
-            <button class="tab-btn" onclick="switchTab('auditTab', this)">🔍 Аудит базы (--check-fixed)</button>
+            <button class="tab-btn active" onclick="switchTab('scanTab', this)">Сканирование подсети</button>
+            <button class="tab-btn" onclick="switchTab('dbTab', this)">База наблюдений <span class="badge-count" id="navDbCount">...</span></button>
+            <button class="tab-btn" onclick="switchTab('auditTab', this)">Аудит базы (--check-fixed)</button>
         </div>
 
         <!-- ========================================== -->
@@ -178,25 +197,16 @@
             <div class="panel">
                 <div class="scan-inputs">
                     <div class="input-group">
-                        <label>Цель (Подсеть CIDR / ASN / IP):</label>
+                        <label>Цель (подсеть CIDR / ASN / IP / домен):</label>
                         <input type="text" id="targetInput" class="input-field mono" value="1.1.1.1/30" placeholder="185.220.101.0/24, AS24940, 1.1.1.1">
                     </div>
                     <div class="input-group">
-                        <label>Порты (через запятую):</label>
-                        <input type="text" id="portsInput" class="input-field mono" value="443" placeholder="443, 8443, 2053">
-                    </div>
-                    <div class="input-group">
-                        <label>Потоки (Concurrency):</label>
+                        <label>Потоки (concurrency):</label>
                         <input type="number" id="concurrencyInput" class="input-field" value="128" min="1" max="256">
                     </div>
                     <button id="scanBtn" class="btn-scan" onclick="toggleScan()">
                         <span id="scanIcon">▶</span> <span id="scanText">Запустить аудит</span>
                     </button>
-                </div>
-
-                <div class="extra-options">
-                    <label><input type="checkbox" id="shuffleOpt"> 🔀 Перемешивать IP (Randomized scan)</label>
-                    <label><input type="checkbox" id="stealthOpt"> ⏱ Задержка между пакетами (Скрытность)</label>
                 </div>
 
                 <div id="progressBox" class="progress-box">
@@ -220,24 +230,24 @@
             <!-- 4 Main Metric Cards -->
             <div class="stats-grid">
                 <div class="stat-card">
-                    <div class="label">Проверено сокетов</div>
+                    <div class="label">Проверено адресов</div>
                     <div class="val mono" id="statScanned" style="color: var(--accent);">0</div>
                     <div class="hint" id="statTotalHint">Всего целей: 0</div>
                 </div>
                 <div class="stat-card">
                     <div class="label">Расхождения DNS</div>
                     <div class="val mono" id="statVpn" style="color: var(--red);">0</div>
-                    <div class="hint">Сохраняются в SQLite базу</div>
+                    <div class="hint">Сохраняются в базу SQLite</div>
                 </div>
                 <div class="stat-card">
-                    <div class="label">Легитимные CDN / Edge</div>
+                    <div class="label">CDN / Edge</div>
                     <div class="val mono" id="statCdn" style="color: var(--blue);">0</div>
                     <div class="hint">Cloudflare, Akamai, Fastly, AWS</div>
                 </div>
                 <div class="stat-card">
-                    <div class="label">Балл эвристики по подсети</div>
+                    <div class="label">Балл эвристики</div>
                     <div class="val mono" id="statRisk" style="color: var(--text-sub);">—</div>
-                    <div class="hint">По критериям ТСПУ РКН</div>
+                    <div class="hint">0–100, выше — больше расхождений</div>
                 </div>
             </div>
 
@@ -245,12 +255,12 @@
             <div class="filter-row">
                 <div class="pill-filters">
                     <button class="pill-btn active" onclick="setScanFilter('ALL', this)">Все хосты</button>
-                    <button class="pill-btn" onclick="setScanFilter('VPN', this)" style="color:#f87171;">⚡ Расхождения DNS</button>
-                    <button class="pill-btn" onclick="setScanFilter('CDN', this)" style="color:#60a5fa;">🌐 CDN узлы</button>
-                    <button class="pill-btn" onclick="setScanFilter('LEGIT', this)" style="color:#4ade80;">✓ Адрес есть в DNS</button>
+                    <button class="pill-btn" onclick="setScanFilter('VPN', this)" style="color: var(--red);">Расхождения DNS</button>
+                    <button class="pill-btn" onclick="setScanFilter('CDN', this)" style="color: var(--blue);">CDN / Edge</button>
+                    <button class="pill-btn" onclick="setScanFilter('LEGIT', this)" style="color: var(--green);">Адрес есть в DNS</button>
                     <button class="pill-btn" onclick="setScanFilter('ACTIVE', this)">Открыт 443</button>
                 </div>
-                <input type="text" id="scanSearchInput" class="input-field" style="width: 250px; padding: 6px 12px; font-size: 12px;" placeholder="🔍 Поиск по IP, SNI, ASN..." oninput="scanPage = 0; renderScanTable()">
+                <input type="text" id="scanSearchInput" class="input-field" style="width: 260px; padding: 6px 12px; font-size: 12px;" placeholder="Поиск по IP, SNI, ASN..." oninput="scanPage = 0; renderScanTable()">
             </div>
 
             <!-- Scanner Results Table -->
@@ -294,8 +304,8 @@
                         <p style="font-size: 12px; color: var(--text-sub);">В базе хранятся проверенные хосты с историей повторных обнаружений (Hits) и статусом актуальности.</p>
                     </div>
                     <div style="display: flex; gap: 8px;">
-                        <button class="btn-action" onclick="purgeDeadServers()">🗑 Очистить неактивные</button>
-                        <a href="/api/export/txt" class="btn-action">📥 Скачать IP-список (.txt)</a>
+                        <button class="btn-action" onclick="purgeDeadServers()">Очистить неактивные</button>
+                        <a href="/api/export/txt" class="btn-action">Скачать IP-список (.txt)</a>
                     </div>
                 </div>
 
@@ -322,12 +332,12 @@
             <div class="filter-row">
                 <div class="pill-filters">
                     <button class="pill-btn active" onclick="setDbFilter('ALL', this)">Все серверы</button>
-                    <button class="pill-btn" onclick="setDbFilter('ACTIVE', this)" style="color:#4ade80;">● Только активные</button>
-                    <button class="pill-btn" onclick="setDbFilter('OFFLINE', this)">○ Выключенные / Offline</button>
-                    <button class="pill-btn" onclick="setDbFilter('FIXED', this)">🟢 Адрес есть в DNS</button>
-                    <button class="pill-btn" onclick="setDbFilter('CDN', this)">🌐 Снятые как CDN</button>
+                    <button class="pill-btn" onclick="setDbFilter('ACTIVE', this)" style="color: var(--green);">Только активные</button>
+                    <button class="pill-btn" onclick="setDbFilter('OFFLINE', this)">Выключенные / Offline</button>
+                    <button class="pill-btn" onclick="setDbFilter('FIXED', this)">Адрес есть в DNS</button>
+                    <button class="pill-btn" onclick="setDbFilter('CDN', this)">Снятые как CDN</button>
                 </div>
-                <input type="text" id="dbSearchInput" class="input-field" style="width: 260px; padding: 6px 12px; font-size: 12px;" placeholder="🔍 Поиск по IP, домену, DNS..." onkeyup="debounceDbSearch()">
+                <input type="text" id="dbSearchInput" class="input-field" style="width: 260px; padding: 6px 12px; font-size: 12px;" placeholder="Поиск по IP, домену, DNS..." onkeyup="debounceDbSearch()">
             </div>
 
             <div class="table-wrap">
@@ -368,7 +378,7 @@
                         <p style="font-size: 12px; color: var(--text-sub);">Повторно проверяет сохранённые адреса с наблюдавшимся доменом.</p>
                     </div>
                     <button id="auditBtn" class="btn-scan" onclick="startAudit()">
-                        <span>🔍</span> <span>Запустить аудит базы</span>
+                        <span>Запустить аудит базы</span>
                     </button>
                 </div>
 
@@ -410,7 +420,7 @@
         <div class="modal-box" onclick="event.stopPropagation()">
             <div class="modal-header">
                 <div class="modal-title">
-                    <span>🔍 Подробный отчет по хосту:</span>
+                    <span>Подробный отчёт по хосту:</span>
                     <span id="mIp" class="mono" style="color: var(--accent);"></span>
                 </div>
                 <button class="modal-close" onclick="closeModal()">&times;</button>
@@ -614,11 +624,15 @@
 
                 const banner = document.getElementById('verdictBanner');
                 banner.style.display = data.scanned_hosts ? 'block' : 'none';
-                banner.style.borderColor = verdict.badge_color;
-                banner.style.backgroundColor = verdict.badge_color + '1f';
+                banner.style.borderLeftColor = verdict.badge_color;
                 const title = document.getElementById('verdictTitle');
                 title.textContent = verdict.title;
                 title.style.color = verdict.badge_color;
+                const verdictScore = document.getElementById('verdictScore');
+                if (verdictScore) {
+                    verdictScore.textContent = scoreLabel(score);
+                    verdictScore.style.color = verdict.badge_color;
+                }
                 document.getElementById('verdictText').textContent = verdict.explanation;
 
                 const percentage = data.total_hosts ? Math.round(data.scanned_hosts / data.total_hosts * 100) : 0;
@@ -716,19 +730,24 @@
                 protocol.style.cssText = 'display:block;color:var(--text-sub)';
                 domain.append(protocol);
 
-                let verdict = badge('Нет TCP', 'gray');
-                if (r.is_from_this_subnet === true) verdict = badge('Адрес есть в DNS', 'native');
-                else if (r.is_from_this_subnet === false) verdict = badge('Расхождение DNS', 'yellow');
-                else if (r.subnet_match_type === 'CDN_EDGE_NODE') verdict = badge('Признаки CDN', 'cdn');
-                else if (r.subnet_match_type === 'SNI_REQUIRED') verdict = badge('Нужен SNI', 'yellow');
-                else if (r.tls_version) verdict = badge('Не определено', 'yellow');
-                else if (r.port_443_open) verdict = badge('TLS не получен', 'gray');
-                else if (r.port_80_open) verdict = badge('Только HTTP', 'gray');
+                let verdict = badge('Нет TCP', 'muted');
+                if (r.is_from_this_subnet === true) verdict = badge('Адрес есть в DNS', 'ok');
+                else if (r.is_from_this_subnet === false) verdict = badge('Расхождение DNS', 'bad');
+                else if (r.is_cdn || r.subnet_match_type === 'CDN_EDGE_NODE') verdict = badge('CDN / Edge', 'info');
+                else if (r.subnet_match_type === 'SNI_REQUIRED') verdict = badge('Нужен SNI', 'warn');
+                else if (r.subnet_match_type === 'HTTP_DEVICE') verdict = badge('Устройство', 'info');
+                else if (r.subnet_match_type === 'TLS_ERROR') verdict = badge('Ошибка TLS', 'warn');
+                else if (r.subnet_match_type === 'TCP_RST') verdict = badge('Сброс TLS', 'muted');
+                else if (r.subnet_match_type === 'HTTP_ONLY') verdict = badge('Только HTTP', 'muted');
+                else if (r.subnet_match_type === 'IP_CERT_MATCH') verdict = badge('IP-сертификат', 'ok');
+                else if (r.tls_version) verdict = badge('Не определено', 'warn');
+                else if (r.port_443_open) verdict = badge('Нет TLS', 'muted');
+                else if (r.port_80_open) verdict = badge('Только HTTP', 'muted');
                 appendCell(row, verdict);
                 appendCell(row, scoreLabel(r.ban_risk_score), 'mono');
 
-                const ports = appendCell(row, badge(r.tls_version ? '443: TLS' : (r.port_443_open ? '443: TCP' : '443: —'), r.tls_version ? 'native' : 'gray'));
-                ports.append(' ', badge(r.port_80_open ? '80: TCP' : '80: —', r.port_80_open ? 'native' : 'gray'));
+                const ports = appendCell(row, badge(r.tls_version ? '443: TLS' : (r.port_443_open ? '443: TCP' : '443: —'), r.tls_version ? 'ok' : 'muted'));
+                ports.append(' ', badge(r.port_80_open ? '80: TCP' : '80: —', r.port_80_open ? 'ok' : 'muted'));
                 appendCell(row, `AS${r.asn || '—'} ${r.asn_org || ''}`);
                 appendCell(row, r.subnet_match_details);
             });
@@ -797,11 +816,11 @@
         }
 
         function dbStatus(record) {
-            if (record.last_status === 'FIXED_LEGIT') return ['Адрес есть в DNS', 'native'];
-            if (record.last_status === 'CDN_NODE') return ['DNS совпал, признаки CDN', 'cdn'];
-            if (record.last_status === 'CHANGED_SNI') return ['Изменилось имя', 'yellow'];
-            if (!record.is_active) return ['Неактуально', 'gray'];
-            return ['Кандидат', 'yellow'];
+            if (record.last_status === 'FIXED_LEGIT') return ['Адрес есть в DNS', 'ok'];
+            if (record.last_status === 'CDN_NODE') return ['DNS совпал, CDN', 'info'];
+            if (record.last_status === 'CHANGED_SNI') return ['Изменилось имя', 'warn'];
+            if (!record.is_active) return ['Неактуально', 'muted'];
+            return ['Кандидат', 'warn'];
         }
 
         async function loadDbServers() {
@@ -880,7 +899,7 @@
                 isAuditing = false;
                 clearInterval(auditPollTimer);
                 document.getElementById('auditBtn').disabled = false;
-                document.getElementById('auditBtn').innerHTML = '<span>🔍</span> <span>Запустить аудит базы</span>';
+                document.getElementById('auditBtn').innerHTML = '<span>Запустить аудит базы</span>';
                 document.getElementById('auditBtn').classList.remove('danger');
                 return;
             }
@@ -894,7 +913,7 @@
 
             isAuditing = true;
             document.getElementById('auditBtn').disabled = false;
-            document.getElementById('auditBtn').innerHTML = '<span>⏹</span> <span>Остановить аудит</span>';
+            document.getElementById('auditBtn').innerHTML = '<span>Остановить аудит</span>';
             document.getElementById('auditBtn').classList.add('danger');
 
             auditPollTimer = setInterval(pollAuditStatus, 1000);
@@ -931,7 +950,7 @@
                     isAuditing = false;
                     clearInterval(auditPollTimer);
                     document.getElementById('auditBtn').disabled = false;
-                    document.getElementById('auditBtn').innerHTML = '<span>🔍</span> <span>Запустить аудит базы</span>';
+                    document.getElementById('auditBtn').innerHTML = '<span>Запустить аудит базы</span>';
                     document.getElementById('auditBtn').classList.remove('danger');
                     loadDbStats();
                 }

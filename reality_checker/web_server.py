@@ -1,5 +1,5 @@
 """
-Built-in async Web Dashboard and REST API for RealityChecker.
+Built-in async Web Dashboard and REST API for Reality.
 Simple, clean UI with Subnet Doom Verdict and automated SNI discovery per IP.
 """
 
@@ -16,12 +16,12 @@ from typing import Dict, List, Optional
 
 from reality_checker.asn_lookup import ASNResolver
 from reality_checker.config import DEFAULT_SNI_LIST, POPULAR_FOREIGN_SNIS
-from reality_checker.db import RealityDatabase
+from reality_checker.db import RealityDatabase, observation_record
 from reality_checker.risk_engine import BanRiskEngine
 from reality_checker.scanner import RealityScanner, ScanResult, clean_and_validate_domain
 from reality_checker.sni_matcher import SNIMatcher
 
-logger = logging.getLogger("reality_checker.web")
+logger = logging.getLogger("reality.web")
 
 
 class WebDashboardServer:
@@ -66,9 +66,9 @@ class WebDashboardServer:
     async def start(self):
         """Start listening for incoming HTTP requests."""
         server = await asyncio.start_server(self.handle_request, self.host, self.port)
-        logger.info(f"RealityChecker Web Dashboard running at http://{self.host}:{self.port}/")
+        logger.info(f"Reality Web Dashboard running at http://{self.host}:{self.port}/")
         print(f"\n========================================================")
-        print(f"🚀 RealityChecker Web UI запущена: http://{self.host}:{self.port}/")
+        print(f"🚀 Reality Web UI запущена: http://{self.host}:{self.port}/")
         print(f"   Простой интерфейс с вердиктом по подсети и выявлением SNI")
         print(f"========================================================\n")
         async with server:
@@ -531,6 +531,7 @@ class WebDashboardServer:
 
                         self.db.update_host_audit_status(
                             ip, port, old_dom, status, is_active=status == "REALITY_CANDIDATE", hits_inc=hits,
+                            observation=observation_record(res),
                         )
                         self.audit_progress[key] += 1
                         self.audit_events.append({"ip": ip, "port": port, "type": status, "desc": description})
@@ -580,13 +581,18 @@ class WebDashboardServer:
         })
 
     async def _serve_index(self, writer: asyncio.StreamWriter):
-        """Serve clean, simple Web Dashboard showing Subnet Doom Verdict and discovered SNIs per IP."""
+        """Serve the Web Dashboard styled with the shared design tokens."""
+        from reality_checker import __version__
+        from reality_checker.ui.tokens import css_variables
+
         template_path = os.path.join(os.path.dirname(__file__), "templates", "index.html")
         if os.path.exists(template_path):
             with open(template_path, "rb") as f:
                 body = f.read()
         else:
-            body = b"<!DOCTYPE html><html><body><h1>RealityChecker</h1></body></html>"
+            body = b"<!DOCTYPE html><html><body><h1>Reality</h1></body></html>"
+        body = body.replace(b"/*__DESIGN_TOKENS__*/", css_variables().encode("utf-8"))
+        body = body.replace(b"{{VERSION}}", __version__.encode("utf-8"))
 
         resp = (
             f"HTTP/1.1 200 OK\r\n"

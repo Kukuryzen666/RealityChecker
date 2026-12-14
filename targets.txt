@@ -1,4 +1,4 @@
-# Примеры целей для сканирования RealityChecker
+# Примеры целей для сканирования Reality
 # Поддерживаются одиночные IP, CIDR-подсети и домены
 
 # Cloudflare DNS & Anycast CDN

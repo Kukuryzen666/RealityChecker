@@ -1,0 +1,110 @@
+[
+  {
+    "domain": "www.rtvslo.si",
+    "ip": "94.103.67.4",
+    "ipv4": [
+      "94.103.67.4"
+    ],
+    "ipv6": [
+      "2a02:7a8:1:250::80:1"
+    ],
+    "asn": 47917,
+    "org": "RTVSLO-ASN RTV Slovenija",
+    "country_code": "SI",
+    "category": "general_web",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 206,
+    "server": "nginx",
+    "cert_issuer": "DigiCert Inc",
+    "cert_not_after": "2027-03-11T23:59:59Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 1062.95,
+    "rtt_ms": 120.96,
+    "stability_probes": 2,
+    "sources": [
+      "crux"
+    ],
+    "checked_at": "2026-12-14T15:02:49Z",
+    "reliability_score": 84
+  },
+  {
+    "domain": "six.si",
+    "ip": "193.2.1.67",
+    "ipv4": [
+      "193.2.1.67"
+    ],
+    "ipv6": [
+      "2001:1470:8000::b106:67"
+    ],
+    "asn": 2107,
+    "org": "ARNES-NET ARNES",
+    "country_code": "SI",
+    "category": "general_web",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 200,
+    "server": "Apache",
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-01-28T04:55:32Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 76.3,
+    "rtt_ms": 154.19,
+    "stability_probes": 2,
+    "sources": [
+      "community_zsigoio"
+    ],
+    "checked_at": "2026-12-14T14:58:11Z",
+    "reliability_score": 84
+  },
+  {
+    "domain": "www.arnes.si",
+    "ip": "193.2.1.67",
+    "ipv4": [
+      "193.2.1.67"
+    ],
+    "ipv6": [
+      "2001:1470:8000::b106:67"
+    ],
+    "asn": 2107,
+    "org": "ARNES-NET ARNES",
+    "country_code": "SI",
+    "category": "general_web",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": "splet.arnes.si",
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 200,
+    "server": "Apache",
+    "cert_issuer": "Hellenic Academic and Research Institutions CA",
+    "cert_not_after": "2027-04-22T05:01:38Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 1080.04,
+    "rtt_ms": 159.88,
+    "stability_probes": 2,
+    "sources": [
+      "community_zsigoio"
+    ],
+    "checked_at": "2026-12-14T14:58:09Z",
+    "reliability_score": 84
+  }
+]

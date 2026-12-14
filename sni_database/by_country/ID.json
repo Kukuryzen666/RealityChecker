@@ -1,0 +1,282 @@
+[
+  {
+    "domain": "antaranews.com",
+    "ip": "183.182.92.213",
+    "ipv4": [
+      "183.182.92.213"
+    ],
+    "ipv6": [],
+    "asn": 46016,
+    "org": "ANTARA-AS-ID - LKBN ANTARA",
+    "country_code": "ID",
+    "category": "media_news",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": true,
+    "http_status": 301,
+    "server": null,
+    "cert_issuer": "SSL Corporation",
+    "cert_not_after": "2027-03-02T06:19:17Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 203.73,
+    "rtt_ms": 408.7,
+    "stability_probes": 2,
+    "sources": [
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T15:09:24Z",
+    "reliability_score": 84
+  },
+  {
+    "domain": "cdn.videyzz.site",
+    "ip": "103.247.8.219",
+    "ipv4": [
+      "103.247.8.219"
+    ],
+    "ipv6": [],
+    "asn": 58487,
+    "org": "CRI-AS-AP - CV. Rumahweb Indonesia",
+    "country_code": "ID",
+    "category": "cloud_infra",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": true,
+    "http_status": 206,
+    "server": "LiteSpeed",
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-02-06T12:14:55Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 211.02,
+    "rtt_ms": 426.26,
+    "stability_probes": 2,
+    "sources": [
+      "crux"
+    ],
+    "checked_at": "2026-12-14T15:06:20Z",
+    "reliability_score": 84
+  },
+  {
+    "domain": "detik.com",
+    "ip": "103.49.221.211",
+    "ipv4": [
+      "103.49.221.211",
+      "203.190.242.211"
+    ],
+    "ipv6": [
+      "2402:a000:103::211",
+      "2402:a000:203::211"
+    ],
+    "asn": 24211,
+    "org": "DETIK-AS-ID - PT. Detik Ini JUga",
+    "country_code": "ID",
+    "category": "general_web",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 301,
+    "server": null,
+    "cert_issuer": "DigiCert Inc",
+    "cert_not_after": "2026-12-22T23:59:59Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 206.6,
+    "rtt_ms": 414.22,
+    "stability_probes": 2,
+    "sources": [
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T15:01:15Z",
+    "reliability_score": 79
+  },
+  {
+    "domain": "sayangwarga.surabaya.go.id",
+    "ip": "112.140.160.111",
+    "ipv4": [
+      "112.140.160.111"
+    ],
+    "ipv6": [],
+    "asn": 45708,
+    "org": "SURABAYA-AS-ID - Pemerintah Kota Surabaya",
+    "country_code": "ID",
+    "category": "general_web",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 302,
+    "server": "nginx",
+    "cert_issuer": "DigiCert, Inc.",
+    "cert_not_after": "2027-05-20T23:59:59Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 207.12,
+    "rtt_ms": 415.82,
+    "stability_probes": 2,
+    "sources": [
+      "crux"
+    ],
+    "checked_at": "2026-12-14T15:02:06Z",
+    "reliability_score": 79
+  },
+  {
+    "domain": "news.detik.com",
+    "ip": "103.49.221.187",
+    "ipv4": [
+      "103.49.221.187",
+      "203.190.242.187"
+    ],
+    "ipv6": [
+      "2402:a000:103::187",
+      "2402:a000:203::187"
+    ],
+    "asn": 24211,
+    "org": "DETIK-AS-ID - PT. Detik Ini JUga",
+    "country_code": "ID",
+    "category": "media_news",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 200,
+    "server": null,
+    "cert_issuer": "DigiCert Inc",
+    "cert_not_after": "2026-12-22T23:59:59Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 1211.34,
+    "rtt_ms": 422.64,
+    "stability_probes": 2,
+    "sources": [
+      "crux"
+    ],
+    "checked_at": "2026-12-14T15:02:00Z",
+    "reliability_score": 79
+  },
+  {
+    "domain": "ecourt.mahkamahagung.go.id",
+    "ip": "103.226.55.30",
+    "ipv4": [
+      "103.226.55.30"
+    ],
+    "ipv6": [],
+    "asn": 131785,
+    "org": "IDNIC-MAHKAMAHAGUNG-AS-ID - Mahkamah Agung RI",
+    "country_code": "ID",
+    "category": "general_web",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 200,
+    "server": "openresty",
+    "cert_issuer": "DigiCert, Inc.",
+    "cert_not_after": "2027-06-20T23:59:59Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 1227.05,
+    "rtt_ms": 435.12,
+    "stability_probes": 2,
+    "sources": [
+      "crux"
+    ],
+    "checked_at": "2026-12-14T15:06:33Z",
+    "reliability_score": 79
+  },
+  {
+    "domain": "smile.unp.ac.id",
+    "ip": "103.216.87.43",
+    "ipv4": [
+      "103.216.87.43"
+    ],
+    "ipv6": [],
+    "asn": 63499,
+    "org": "IDNIC-UNP-AS-ID - Universitas Negeri Padang",
+    "country_code": "ID",
+    "category": "education_research",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 200,
+    "server": "Apache",
+    "cert_issuer": "Sectigo Limited",
+    "cert_not_after": "2027-02-14T23:59:59Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 216.54,
+    "rtt_ms": 437.49,
+    "stability_probes": 2,
+    "sources": [
+      "crux"
+    ],
+    "checked_at": "2026-12-14T15:07:10Z",
+    "reliability_score": 79
+  },
+  {
+    "domain": "bkn.go.id",
+    "ip": "103.170.104.132",
+    "ipv4": [
+      "103.170.104.132"
+    ],
+    "ipv6": [],
+    "asn": 132634,
+    "org": "IDNIC-EGOV-AS-ID - Direktorat E-Goverment Kementerian KOMINFO",
+    "country_code": "ID",
+    "category": "general_web",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 301,
+    "server": "nginx",
+    "cert_issuer": "DigiCert Inc",
+    "cert_not_after": "2027-02-11T23:59:59Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 206.54,
+    "rtt_ms": 944.21,
+    "stability_probes": 2,
+    "sources": [
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T15:01:04Z",
+    "reliability_score": 79
+  }
+]

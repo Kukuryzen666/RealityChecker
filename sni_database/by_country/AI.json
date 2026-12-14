@@ -1,0 +1,177 @@
+[
+  {
+    "domain": "50k40z6.ukdevilz.com",
+    "ip": "185.73.221.236",
+    "ipv4": [
+      "185.73.221.236"
+    ],
+    "ipv6": [],
+    "asn": 32338,
+    "org": "HOSTISERVER - Hostiserver Ltd",
+    "country_code": "AI",
+    "category": "dev_devops",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": true,
+    "http_status": 301,
+    "server": null,
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-02-28T23:14:43Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 1063.17,
+    "rtt_ms": 101.35,
+    "stability_probes": 2,
+    "sources": [
+      "crux"
+    ],
+    "checked_at": "2026-12-14T15:01:34Z",
+    "reliability_score": 89
+  },
+  {
+    "domain": "w0w.ukdevilz.com",
+    "ip": "185.73.221.244",
+    "ipv4": [
+      "185.73.221.244"
+    ],
+    "ipv6": [],
+    "asn": 32338,
+    "org": "HOSTISERVER - Hostiserver Ltd",
+    "country_code": "AI",
+    "category": "dev_devops",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": true,
+    "http_status": 301,
+    "server": null,
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-02-28T23:14:43Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 48.2,
+    "rtt_ms": 101.49,
+    "stability_probes": 2,
+    "sources": [
+      "crux"
+    ],
+    "checked_at": "2026-12-14T15:02:13Z",
+    "reliability_score": 89
+  },
+  {
+    "domain": "mat6tube.com",
+    "ip": "185.73.221.244",
+    "ipv4": [
+      "185.73.221.244"
+    ],
+    "ipv6": [],
+    "asn": 32338,
+    "org": "HOSTISERVER - Hostiserver Ltd",
+    "country_code": "AI",
+    "category": "general_web",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": true,
+    "http_status": 301,
+    "server": null,
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-01-20T16:50:47Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 1058.48,
+    "rtt_ms": 101.78,
+    "stability_probes": 2,
+    "sources": [
+      "crux",
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T14:52:47Z",
+    "reliability_score": 89
+  },
+  {
+    "domain": "mod.ebalovo.click",
+    "ip": "185.73.221.229",
+    "ipv4": [
+      "185.73.221.229"
+    ],
+    "ipv6": [
+      "2a05:44c0:1:42::12"
+    ],
+    "asn": 32338,
+    "org": "HOSTISERVER - Hostiserver Ltd",
+    "country_code": "AI",
+    "category": "general_web",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 302,
+    "server": "nginx",
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-01-14T07:32:56Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 48.03,
+    "rtt_ms": 97.57,
+    "stability_probes": 2,
+    "sources": [
+      "crux"
+    ],
+    "checked_at": "2026-12-14T15:06:50Z",
+    "reliability_score": 84
+  },
+  {
+    "domain": "hot.noodlemagazine.com",
+    "ip": "185.73.221.239",
+    "ipv4": [
+      "185.73.221.239",
+      "185.73.221.243",
+      "185.73.221.244"
+    ],
+    "ipv6": [],
+    "asn": 32338,
+    "org": "HOSTISERVER - Hostiserver Ltd",
+    "country_code": "AI",
+    "category": "media_news",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_128_GCM_SHA256",
+    "ocsp_stapling": false,
+    "http3": true,
+    "http_status": 301,
+    "server": null,
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-03-02T23:18:20Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 1050.96,
+    "rtt_ms": 1133.86,
+    "stability_probes": 1,
+    "sources": [
+      "crux"
+    ],
+    "checked_at": "2026-12-14T14:58:28Z",
+    "reliability_score": 82
+  }
+]

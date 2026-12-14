@@ -1,0 +1,36 @@
+[
+  {
+    "domain": "eg-ix.com.eg",
+    "ip": "213.158.173.13",
+    "ipv4": [
+      "213.158.173.13"
+    ],
+    "ipv6": [],
+    "asn": 8452,
+    "org": "TE-AS - IDDQD-AS",
+    "country_code": "EG",
+    "category": "general_web",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 200,
+    "server": null,
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-03-10T10:33:37Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 108.21,
+    "rtt_ms": 222.26,
+    "stability_probes": 1,
+    "sources": [
+      "community_zsigoio"
+    ],
+    "checked_at": "2026-12-14T14:58:12Z",
+    "reliability_score": 79
+  }
+]

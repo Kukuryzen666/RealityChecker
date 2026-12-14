@@ -1,0 +1,37 @@
+[
+  {
+    "domain": "bezsvitla.com.ua",
+    "ip": "176.105.195.31",
+    "ipv4": [
+      "176.105.195.31"
+    ],
+    "ipv6": [],
+    "asn": 24812,
+    "org": "ASHOMENET RPC HomeNet Ltd.",
+    "country_code": "UA",
+    "category": "regional_ua",
+    "hosting_type": "direct",
+    "cdn_provider": null,
+    "cname": null,
+    "tls_version": "TLSv1.3",
+    "alpn": "h2",
+    "key_exchange": "X25519",
+    "cipher_suite": "TLS_AES_256_GCM_SHA384",
+    "ocsp_stapling": false,
+    "http3": false,
+    "http_status": 403,
+    "server": "nginx",
+    "cert_issuer": "Let's Encrypt",
+    "cert_not_after": "2027-01-28T00:02:41Z",
+    "hello_retry_request": false,
+    "tcp_rtt_ms": 1102.83,
+    "rtt_ms": 1203.52,
+    "stability_probes": 1,
+    "sources": [
+      "crux",
+      "tranco"
+    ],
+    "checked_at": "2026-12-14T14:54:33Z",
+    "reliability_score": 64
+  }
+]

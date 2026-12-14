@@ -1,6 +1,6 @@
 """
 Asynchronous Network & TLS Scanner for VLESS-Reality and Subnet Ban Risk Analysis.
-Built on the proven v1 RealityChecker engine with cryptography.x509 certificate parsing,
+Built on the proven v1 Reality engine with cryptography.x509 certificate parsing,
 deep affinity matching (CDN filtering, direct DNS, /24, /16 subnet checks),
 and rich protocol diagnostic tracking.
 """
@@ -51,10 +51,10 @@ from reality_checker.config import (
     PLACEHOLDER_TLDS,
     SNI_OWNER_ASNS,
 )
-from reality_checker.db import RealityDatabase
+from reality_checker.db import RealityDatabase, scan_record
 from reality_checker.risk_engine import BanRiskEngine, RiskEvaluation
 
-logger = logging.getLogger("reality_checker.scanner")
+logger = logging.getLogger("reality.scanner")
 
 # CDN Keywords for identifying legitimate Cloud / Edge infrastructure (from v1)
 CDN_KEYWORDS = (
@@ -403,7 +403,7 @@ class RealityScanner:
         self.semaphore = asyncio.Semaphore(concurrency)
         self.asn_resolver = asn_resolver or ASNResolver()
         self.risk_engine = risk_engine or BanRiskEngine()
-        self.db = db or RealityDatabase()
+        self.db = db
         self._dns_cache: Dict[str, List[str]] = {}
         self._db_buffer: List[dict] = []
         self._db_lock = asyncio.Lock()
@@ -447,7 +447,7 @@ class RealityScanner:
                 try:
                     req = urllib.request.Request(
                         doh_url,
-                        headers={"Accept": "application/dns-json", "User-Agent": "RealityChecker/2.8"},
+                        headers={"Accept": "application/dns-json", "User-Agent": "Reality/2.8"},
                     )
                     with urllib.request.urlopen(req, timeout=2.5) as resp:
                         payload = json.loads(resp.read().decode("utf-8", errors="ignore"))
@@ -809,22 +809,7 @@ class RealityScanner:
     async def _buffer_vpn_record(self, result: ScanResult):
         """Save a TLS heuristic match in the candidate history."""
         async with self._db_lock:
-            record = {
-                "ip": result.ip,
-                "port": result.port,
-                "tls_version": result.tls_version,
-                "checks": [
-                    {
-                        "domain": result.discovered_domain,
-                        "check": {
-                            "is_candidate": True,
-                            "real_ips": result.resolved_ips,
-                            "confidence": result.confidence,
-                        }
-                    }
-                ]
-            }
-            self._db_buffer.append(record)
+            self._db_buffer.append(scan_record(result))
         if len(self._db_buffer) >= 5:
             await self.flush_db()
 
@@ -833,7 +818,14 @@ class RealityScanner:
         async with self._db_lock:
             if not self._db_buffer:
                 return
-            write_task = asyncio.create_task(asyncio.to_thread(self.db.save_vpn_batch, list(self._db_buffer)))
+            batch = list(self._db_buffer)
+
+            def save():
+                if self.db is None:
+                    self.db = RealityDatabase()
+                self.db.save_vpn_batch(batch)
+
+            write_task = asyncio.create_task(asyncio.to_thread(save))
             try:
                 await asyncio.shield(write_task)
             except asyncio.CancelledError:
@@ -1028,6 +1020,7 @@ class RealityScanner:
         delay: float = 0.0,
         shuffle: bool = False,
         on_progress: Optional[Callable[[int, int, ScanResult], None]] = None,
+        *, save_candidates: bool = True,
     ) -> AsyncGenerator[ScanResult, None]:
         """Yield completed probes using a bounded set of cancellable tasks."""
         scan_ports = ports or [DEFAULT_HTTPS_PORT]
@@ -1054,7 +1047,7 @@ class RealityScanner:
                 for task in done:
                     tasks.remove(task)
                     result = task.result()
-                    if result.risk and result.risk.is_reality_candidate:
+                    if save_candidates and result.risk and result.risk.is_reality_candidate:
                         await self._buffer_vpn_record(result)
                     completed += 1
                     if on_progress:
@@ -1066,4 +1059,5 @@ class RealityScanner:
                 task.cancel()
             if tasks:
                 await asyncio.gather(*tasks, return_exceptions=True)
-            await self.flush_db()
+            if save_candidates:
+                await self.flush_db()

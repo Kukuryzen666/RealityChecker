@@ -1,5 +1,5 @@
 """
-SQLite Database manager for RealityChecker.
+SQLite Database manager for Reality.
 Stores observations, search and repeat-check results.
 Compatible with v1 reality_vpn_servers.db.
 """
@@ -10,9 +10,40 @@ from datetime import datetime
 import os
 import sqlite3
 import ssl
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple
+
+from reality_checker.asn_lookup import ASNResolver
 
 DB_PATH_DEFAULT = "reality_vpn_servers.db"
+
+
+def observation_record(result):
+    network = result.network_info
+    return {
+        "ip": result.ip,
+        "port": result.port,
+        "subnet": ASNResolver.get_subnet_24(result.ip),
+        "asn": network.asn if network else None,
+        "asn_org": network.asn_org if network and network.asn else None,
+        "tls_version": result.tls_version,
+        "domain": result.discovered_domain,
+        "status": result.subnet_match_type,
+        "details": result.subnet_match_details,
+    }
+
+
+def scan_record(result):
+    observation = observation_record(result)
+    checks = []
+    if result.risk and result.risk.is_reality_candidate:
+        checks.append({
+            "domain": result.discovered_domain,
+            "check": {"is_candidate": True, "real_ips": result.resolved_ips, "confidence": result.confidence},
+        })
+    return {
+        "ip": result.ip, "port": result.port, "tls_version": result.tls_version,
+        "checks": checks, "observation": observation,
+    }
 
 
 class RealityDatabase:
@@ -48,6 +79,29 @@ class RealityDatabase:
                 PRIMARY KEY (ip, port, domain)
             )
         """)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS scan_hosts (
+                ip TEXT NOT NULL,
+                port INTEGER NOT NULL,
+                subnet TEXT NOT NULL,
+                asn INTEGER,
+                asn_org TEXT,
+                domain TEXT,
+                tls_version TEXT,
+                status TEXT,
+                details TEXT,
+                observed_at TIMESTAMP NOT NULL,
+                PRIMARY KEY (ip, port)
+            )
+        """)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS ip_asn_metadata (
+                ip TEXT PRIMARY KEY,
+                asn INTEGER NOT NULL,
+                asn_org TEXT,
+                refreshed_at TIMESTAMP NOT NULL
+            )
+        """)
         cur.execute("CREATE INDEX IF NOT EXISTS idx_vpn_ip ON vpn_servers(ip);")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_vpn_active ON vpn_servers(is_active);")
         cur.execute("CREATE INDEX IF NOT EXISTS idx_vpn_domain ON vpn_servers(domain);")
@@ -76,11 +130,13 @@ class RealityDatabase:
         conn.close()
         return total, active
 
-    def save_vpn_batch(self, records: List[dict]):
+    def save_vpn_batch(self, records: Iterable[dict]):
         """Persist new observations and retain compatibility with legacy records."""
         now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         with closing(self._get_connection()) as conn, conn:
             for item in records:
+                if "observation" in item:
+                    self._write_observation(conn, item["observation"], now)
                 for observation in item.get("checks", []):
                     check = observation.get("check", {})
                     if not (check.get("is_candidate") or check.get("is_vpn")):
@@ -103,6 +159,65 @@ class RealityDatabase:
                         ",".join(addresses) if isinstance(addresses, list) else str(addresses),
                         status, now, now, now,
                     ))
+
+    @staticmethod
+    def _write_observation(conn, observation, now):
+        conn.execute("""
+            INSERT INTO scan_hosts (ip, port, subnet, asn, asn_org, domain, tls_version, status, details, observed_at)
+            VALUES (:ip, :port, :subnet, :asn, :asn_org, :domain, :tls_version, :status, :details, :observed_at)
+            ON CONFLICT(ip, port) DO UPDATE SET
+                subnet = excluded.subnet,
+                asn = COALESCE(excluded.asn, scan_hosts.asn),
+                asn_org = CASE WHEN excluded.asn IS NULL THEN scan_hosts.asn_org ELSE excluded.asn_org END,
+                domain = excluded.domain, tls_version = excluded.tls_version,
+                status = excluded.status, details = excluded.details, observed_at = excluded.observed_at
+        """, {**observation, "observed_at": now})
+
+    def save_scan(self, results):
+        self.save_vpn_batch(map(scan_record, results))
+
+    def save_ip_asns(self, addresses):
+        now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with closing(self._get_connection()) as conn, conn:
+            conn.executemany("""
+                INSERT INTO ip_asn_metadata (ip, asn, asn_org, refreshed_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(ip) DO UPDATE SET
+                    asn = excluded.asn, asn_org = excluded.asn_org, refreshed_at = excluded.refreshed_at
+            """, ((ip, asn, org, now) for ip, asn, org in addresses))
+
+    def network_summary(self):
+        with closing(self._get_connection()) as conn:
+            rows = conn.execute("""
+                WITH observations AS (
+                    SELECT ip, port, subnet, asn, asn_org, domain, tls_version, status, details, observed_at
+                    FROM scan_hosts
+                    UNION ALL
+                    SELECT v.ip, v.port, s.subnet, s.asn, s.asn_org, v.domain, v.tls_version, v.last_status, NULL, v.last_seen
+                    FROM vpn_servers v
+                    LEFT JOIN scan_hosts s ON s.ip = v.ip AND s.port = v.port
+                    WHERE s.ip IS NULL OR v.domain IS NOT s.domain
+                )
+                SELECT o.ip, o.port, o.subnet, COALESCE(a.asn, o.asn) AS asn,
+                    CASE WHEN a.asn IS NOT NULL THEN a.asn_org ELSE o.asn_org END AS asn_org,
+                    o.domain, o.tls_version, o.status, o.details, o.observed_at, a.refreshed_at AS asn_refreshed_at
+                FROM observations o
+                LEFT JOIN ip_asn_metadata a ON a.ip = o.ip
+                ORDER BY o.ip, o.port, o.domain
+            """)
+            groups = {}
+            for row in rows:
+                subnet = row["subnet"] or ASNResolver.get_subnet_24(row["ip"])
+                key = (subnet, row["asn"])
+                group = groups.setdefault(key, {
+                    "subnet": subnet, "asn": row["asn"], "asn_org": row["asn_org"], "hosts": [],
+                })
+                if not group["asn_org"] and row["asn_org"]:
+                    group["asn_org"] = row["asn_org"]
+                group["hosts"].append(dict(row))
+        for group in groups.values():
+            group["address_count"] = len({host["ip"] for host in group["hosts"]})
+        return sorted(groups.values(), key=lambda group: (-group["address_count"], group["subnet"], group["asn"] or 0))
 
     def query_servers(
         self,
@@ -189,9 +304,13 @@ class RealityDatabase:
         cur.execute("SELECT COUNT(*) FROM vpn_servers WHERE last_status = 'CHANGED_SNI'")
         changed_sni = cur.fetchone()[0]
 
+        cur.execute("SELECT COUNT(*) FROM (SELECT ip FROM scan_hosts UNION SELECT ip FROM vpn_servers)")
+        saved_addresses = cur.fetchone()[0]
+
         conn.close()
         return {
             "total_rows": total_rows,
+            "saved_addresses": saved_addresses,
             "total_hosts": total_hosts,
             "active_hosts": active_hosts,
             "offline_hosts": offline_count,
@@ -233,7 +352,8 @@ class RealityDatabase:
         domain: str,
         status: str,
         is_active: bool,
-        hits_inc: int = 0
+        hits_inc: int = 0,
+        observation: Optional[dict] = None,
     ):
         """Update host status following check-fixed audit verification."""
         conn = self._get_connection()
@@ -275,6 +395,12 @@ class RealityDatabase:
                 WHERE ip = ? AND port = ? AND domain = ?
             """, (now_str, now_str, ip, port, domain))
 
+        if observation and observation["asn"] is not None:
+            updated = cur.execute("""
+                UPDATE scan_hosts SET asn = ?, asn_org = ? WHERE ip = ? AND port = ?
+            """, (observation["asn"], observation["asn_org"], ip, port))
+            if not updated.rowcount:
+                self._write_observation(conn, observation, now_str)
         conn.commit()
         conn.close()
 

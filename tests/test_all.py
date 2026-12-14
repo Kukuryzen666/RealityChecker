@@ -1,5 +1,5 @@
 """
-Unit and integration tests for RealityChecker.
+Unit and integration tests for Reality.
 """
 
 import asyncio
