@@ -12,6 +12,22 @@ from pathlib import Path
 from .geo_traceroute import save_json
 
 
+def _self_signed(der):
+    from cryptography import x509
+    from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
+
+    try:
+        cert = x509.load_der_x509_certificate(der)
+        if cert.subject != cert.issuer:
+            return False
+        cert.verify_directly_issued_by(cert)
+        return True
+    except InvalidSignature:
+        return False
+    except (ValueError, TypeError, UnsupportedAlgorithm):
+        return None
+
+
 def service_host(value):
     try:
         return str(ipaddress.ip_address(value))
@@ -77,6 +93,8 @@ async def local_tls(host, port, cafile, timeout, server_name=None, *, tls13=Fals
             "Key exchange": tls.group() if hasattr(tls, "group") else None,
             "Chain and hostname": "Verified",
             "SAN": ", ".join(name for _, name in cert.get("subjectAltName", ())),
+            "DNS SAN": [name for kind, name in cert.get("subjectAltName", ()) if kind == "DNS"],
+            "self_signed": _self_signed(tls.getpeercert(binary_form=True)),
             "Expires": cert.get("notAfter"),
         }
     finally:
@@ -116,6 +134,9 @@ def service_report(target, port, cafile, timeout, offline, server_name=None, *, 
             data["TLS"] = asyncio.run(local_tls(host, port, cafile, timeout, server_name=identity, **({'tls13': True} if tls13 else {})))
         except asyncio.TimeoutError:
             data["Error"] = "Connection or handshake timed out"
+        except ssl.SSLCertVerificationError as exc:
+            data["Error"] = str(exc)
+            data["Verification code"] = exc.verify_code
         except OSError as exc:
             data["Error"] = str(exc)
         save_json(cache, data)

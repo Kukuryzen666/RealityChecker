@@ -16,15 +16,27 @@ from reality_checker.detector import analyze_tls
 
 class ObservationTests(unittest.TestCase):
     def test_timing_and_missing_values(self):
-        for tcp, tls, expected in [(10, 22, False), (10, 23, True), (100, 125, False), (100, 126, True)]:
+        for tcp, tls, expected in [(10, 30, False), (10, 30.001, True), (20, 44, False),
+                                   (20, 44.001, True), (100, 126, False), (0, 40, False),
+                                   (12.2, 32.2, False)]:
             data = analyze_tls({"TLS": {"Version": "TLSv1.3", "TCP connect (ms)": tcp, "TLS handshake (ms)": tls}})
-            self.assertEqual(data["Handshake overhead (ms)"], tls - tcp)
+            self.assertEqual(data["Handshake overhead (ms)"], round(tls - tcp, 3))
+            self.assertEqual(data["elevated_tls_overhead"], expected)
             self.assertEqual(any("Elevated" in item for item in data["Indicators"]), expected)
             self.assertEqual(data["Verdict"], "TLS OBSERVED")
         for value in (None, float("nan"), float("inf"), -1, True, "20"):
             data = analyze_tls({"TLS": {"Version": "TLSv1.3", "TCP connect (ms)": value, "TLS handshake (ms)": 30}})
             self.assertIsNone(data["TCP RTT (ms)"])
             self.assertIsNone(data["Handshake overhead (ms)"])
+            self.assertFalse(data["elevated_tls_overhead"])
+
+    def test_closed_and_legacy_cache(self):
+        closed = analyze_tls({"Service": {"Error": "Connection refused"}})
+        self.assertEqual(closed["Classification"], "NO TLS / CLOSED")
+        legacy = analyze_tls({"TLS": {"Version": "TLSv1.3", "SAN": "127.0.0.1, local.test"}})
+        self.assertIsNone(legacy["Cert Domain"])
+        self.assertIsNone(legacy["self_signed"])
+        self.assertEqual(legacy["Certificate names"], "127.0.0.1, local.test")
 
     def test_cache_miss(self):
         with (tempfile.TemporaryDirectory() as home, patch.object(Path, "home", return_value=Path(home)),
@@ -36,6 +48,20 @@ class ObservationTests(unittest.TestCase):
 
 @unittest.skipUnless(find_spec("cryptography"), "TLS fixture requires cryptography")
 class LocalDetectorTests(unittest.IsolatedAsyncioTestCase):
+    def test_self_issued_with_different_signing_key(self):
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from reality_checker.local_tls import _self_signed
+
+        subject = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "local.test")])
+        now = datetime.now(timezone.utc)
+        cert = (x509.CertificateBuilder().subject_name(subject).issuer_name(subject)
+                .public_key(ec.generate_private_key(ec.SECP256R1()).public_key())
+                .serial_number(2).not_valid_before(now).not_valid_after(now + timedelta(hours=1))
+                .sign(ec.generate_private_key(ec.SECP256R1()), hashes.SHA256()))
+        self.assertIs(_self_signed(cert.public_bytes(serialization.Encoding.DER)), False)
+
     async def test_live_cached_and_batch_tls(self):
         from cryptography import x509
         from cryptography.hazmat.primitives import hashes, serialization
@@ -47,7 +73,8 @@ class LocalDetectorTests(unittest.IsolatedAsyncioTestCase):
         cert = (x509.CertificateBuilder().subject_name(subject).issuer_name(subject).public_key(key.public_key())
                 .serial_number(1).not_valid_before(now - timedelta(minutes=1))
                 .not_valid_after(now + timedelta(hours=1))
-                .add_extension(x509.SubjectAlternativeName([x509.DNSName("local.test")]), False)
+                .add_extension(x509.SubjectAlternativeName([x509.DNSName("local.test"),
+                                                            x509.UniformResourceIdentifier("urn:test")]), False)
                 .sign(key, hashes.SHA256()))
         with tempfile.TemporaryDirectory() as home, patch.object(Path, "home", return_value=Path(home)):
             ca = Path(home) / "cert.pem"
@@ -78,9 +105,12 @@ class LocalDetectorTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(data["Verdict"], "TLS VERIFIED" if ok else "TLS CHECK FAILED")
                     self.assertEqual(data["Source"], "Cached")
                     self.assertEqual(data["Verdict"], observed["Verdict"])
+                    self.assertEqual(data["Classification"], "SELF-SIGNED TLS" if name == "local.test" else "TLS CHECK FAILED")
                     if not ok:
                         self.assertIn("CERTIFICATE_VERIFY_FAILED", data["Indicators"][0])
-                self.assertEqual(data["Certificate names"], "local.test")
+                self.assertEqual(data["Certificate names"], "local.test, urn:test")
+                self.assertEqual(data["Cert Domain"], "local.test")
+                self.assertIs(data["self_signed"], True)
                 self.assertEqual(data["ALPN"], "h2")
                 self.assertEqual(data["TLS"], "TLSv1.3")
                 with redirect_stdout(io.StringIO()) as output:
@@ -100,6 +130,9 @@ class LocalDetectorTests(unittest.IsolatedAsyncioTestCase):
                     summary = json.loads(output.getvalue())
                     self.assertEqual(summary["Batch"], {"Targets": 2, "Failed": 1})
                     self.assertEqual([r["Verdict"] for r in summary["Results"]], ["TLS CHECK FAILED", "TLS VERIFIED"])
+                    if command == "detect":
+                        self.assertEqual(summary["Results"][1]["Classification"], "SELF-SIGNED TLS")
+                        self.assertEqual(summary["Results"][1]["Cert Domain"], "local.test")
                     for fmt in ("rich", "plain"):
                         with redirect_stdout(io.StringIO()) as output:
                             self.assertEqual(main([command, "127.0.0.1", "127.0.0.1", *args[1:],

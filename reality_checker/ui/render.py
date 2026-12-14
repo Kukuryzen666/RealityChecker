@@ -555,7 +555,8 @@ def rich_diagnostics(width, sections, target, details):
         analysis = sections["TLS observations"]
         fields = {k: v for k, v in analysis.items() if k != "Indicators" and v is not None}
         if dossier:
-            fields = {k: fields[k] for k in ("Verdict", "Handshake overhead (ms)") if k in fields}
+            fields = {k: fields[k] for k in ("Verdict", "Classification", "Cert Domain",
+                                             "Handshake overhead (ms)", "elevated_tls_overhead") if k in fields}
         fields.update({f"Indicator {i}": item for i, item in enumerate(analysis["Indicators"], 1)})
         blocks.append(card(f"TLS OBSERVATIONS · {target}", fields))
     if "Recorded services" in sections:

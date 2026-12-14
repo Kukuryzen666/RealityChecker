@@ -1480,6 +1480,9 @@ def tls_summary(command, args):
         rows.append({"Host": target, "Verdict": result["Verdict"], "TLS": result.get("TLS"),
                      "TCP ms": result.get("TCP RTT (ms)"), "TLS ms": result.get("TLS RTT (ms)"),
                      "Certificate / error": result["Indicators"][0] if error else result["Certificate names"]})
+        if command == "detect":
+            rows[-1]["Classification"] = result.get("Classification", result["Verdict"])
+            rows[-1]["Cert Domain"] = result.get("Cert Domain")
     return {"Batch": {"Targets": len(rows), "Failed": failed}, "Results": rows}
 
 

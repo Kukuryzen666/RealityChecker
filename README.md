@@ -65,7 +65,11 @@ JSON batches contain `Batch` and `Results`. Use a single positional target
 for CIDR, subnet, SNI discovery or export options.
 
 The report separates the requested identity from certificate names and shows
-the difference between handshake and TCP connect times. A timing warning
+the difference between handshake and TCP connect times. `Cert Domain` lists
+DNS entries from the certificate SAN. `Classification` can show self-signed
+TLS even when an explicit trust anchor allows verification. The timing flag
+`elevated_tls_overhead` requires a positive TCP time, a handshake longer
+than 2.2 times that duration and a difference above 20 ms. A timing warning
 cannot establish the presence of a proxy, identify VLESS or reveal a destination.
 
 ### Saved reports
