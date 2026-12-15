@@ -135,6 +135,11 @@ async def _handshake(host, port, timeout, identity, tls13, context):
         writer.close()
         try:
             await asyncio.wait_for(writer.wait_closed(), min(timeout, 1))
+        except ssl.SSLError as exc:
+            if getattr(exc, "reason", "") == "APPLICATION_DATA_AFTER_CLOSE_NOTIFY":
+                result["trailing_app_data"] = True
+            else:
+                writer.transport.abort()
         except (asyncio.TimeoutError, OSError):
             writer.transport.abort()
 
@@ -262,6 +267,71 @@ def saved_names(path, port):
     if not names:
         raise ValueError("No domain names in SNI file")
     return names
+
+
+async def probe_tls(target, port, sni_list, timeout=2.0):
+    results = []
+    for name in sni_list:
+        try:
+            data = await asyncio.to_thread(service_report, target, port, None, timeout, False, name,
+                                           tls13=True, observe_mismatch=True)
+            service = data.get("Service") or data.get("Localhost", {})
+            tls = data.get("TLS", {})
+            verified = not service.get("Error") and tls.get("Chain and hostname") == "Verified"
+            results.append(({"Port": port, "SNI": name, "TLS": tls.get("TLS version"), "ALPN": tls.get("ALPN"),
+                             "Key Exchange": tls.get("Key exchange"), "TCP RTT (ms)": tls.get("TCP connect (ms)"),
+                             "TLS RTT (ms)": tls.get("TLS handshake (ms)")} if verified else None,
+                            {"Port": port, "Probed SNI": name,
+                             "Actual Cert SAN / CN": " / ".join(filter(None, (tls.get("SAN"), tls.get("CN")))),
+                             "TLS": tls.get("TLS version"), "ALPN": tls.get("ALPN"),
+                             "TLS RTT (ms)": tls.get("TLS handshake (ms)"),
+                             "SHA256": tls.get("SHA256")} if tls.get("TLS version") else None))
+        except (OSError, ValueError, TimeoutError, ssl.SSLError) as exc:
+            results.append((None, None))
+    return results
+
+
+async def live_matrix(target, ports, sni_file=None, sni=None, known_sni=False, sni_db=None,
+                      timeout=2.0, concurrency=48, on_progress=None):
+    from .port_check import check_listeners, LOCAL_HOSTS
+    from .sni_db import cached_profiles
+
+    host = service_host(target)
+    if sni_file:
+        names = list(saved_names(sni_file, ports[0]))
+    else:
+        names = []
+    if sni:
+        names.append(dns_identity(sni))
+    if known_sni:
+        names.extend(dns_identity(n) for n in cached_profiles(host, sni_db))
+    names = list(dict.fromkeys(names or [host]))
+    addresses = ("127.0.0.1", "::1") if host == "localhost" else (host,)
+    rows = []
+    for address in addresses:
+        rows.extend(await check_listeners(address, ports))
+    opened = list(dict.fromkeys(row["port"] for row in rows))
+    jobs = [(port, name) for port in opened for name in (*names, host)]
+    semaphore = asyncio.Semaphore(concurrency)
+    matches, observed = [], []
+    async def probe(job):
+        async with semaphore:
+            return await probe_tls(host, job[0], [job[1]], timeout)
+    done = 0
+    for batch in await asyncio.gather(*(probe(job) for job in jobs)):
+        for match, observation in batch:
+            if match:
+                matches.append(match)
+            if observation:
+                observed.append(observation)
+        done += 1
+        if on_progress:
+            on_progress(done, len(jobs), len(matches), batch)
+    unique = {(row["Port"], row.get("SHA256")) for row in observed if row.get("SHA256")}
+    return {"Batch": {"Source": "Live", "Target": host, "Ports checked": len(ports),
+                      "Open TCP ports": opened, "Total probes": len(jobs), "Matched": len(matches),
+                      "Unique certs observed": len(unique)},
+            "Matches": matches, "Observed": observed}
 
 
 def cached_matrix(target, ports, sni_file=None, sni=None, known_sni=False, sni_db=None):

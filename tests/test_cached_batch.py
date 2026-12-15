@@ -77,8 +77,11 @@ class CachedBatchTests(unittest.TestCase):
                 self.assertEqual(main(["check", *args, "--offline", "--format", fmt, "--width", "140"]), 0)
             self.assertIn("Observed TLS Endpoints (SAN)", output.getvalue())
             self.assertIn("Verified Matches", output.getvalue())
-        with redirect_stderr(io.StringIO()):
-            self.assertEqual(main(["check", *args]), 1)
+        with patch("reality_checker.local_tls.live_matrix",
+                   return_value={"Batch": {}, "Matches": [], "Observed": []}) as live:
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["check", *args]), 0)
+            self.assertEqual(live.call_args.args[1], (443, 8443, 8444))
 
     def test_profile_selection(self):
         host = "192.0.2.7"

@@ -27,6 +27,9 @@ def analyze_tls(sections):
     handshake = _milliseconds(tls.get("TLS handshake (ms)"))
     delta = None
     indicators = []
+    trailing_app_data = tls.get("trailing_app_data") is True
+    if trailing_app_data:
+        indicators.append("Trailing application data after TLS close_notify was observed.")
     error = service.get("Error")
     self_signed = tls.get("self_signed")
     names = tls.get("DNS SAN")
@@ -72,6 +75,7 @@ def analyze_tls(sections):
         "Verdict": verdict,
         "Classification": classification,
         "Cert Domain": domains or tls.get("CN") or None,
+        "trailing_app_data": trailing_app_data,
         "self_signed": self_signed,
         "elevated_tls_overhead": elevated,
         "Source": service.get("Source", "Saved report"),

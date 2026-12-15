@@ -15,6 +15,8 @@ LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 
 
 def parse_ports(value):
+    if value.strip().lower() == "all":
+        return tuple(range(1, 65536))
     ports = []
     for token in value.split(","):
         item = token.strip().lower()
@@ -28,8 +30,6 @@ def parse_ports(value):
             if not 1 <= first <= last <= 65535:
                 raise ValueError("Expected ascending TCP ports in 1..65535")
             group = range(first, last + 1)
-        if len(ports) + len(group) > 64:
-            raise ValueError("Expected up to 64 TCP ports before deduplication")
         ports.extend(group)
     return tuple(dict.fromkeys(ports))
 
@@ -64,10 +64,10 @@ def listener_report(ports=DEFAULT_PORTS):
 
 
 async def check_listeners(target, ports, on_progress=None):
-    if not ports or len(ports) > 64:
-        raise ValueError("Expected up to 64 TCP ports")
+    if not ports:
+        raise ValueError("Expected at least one TCP port")
     addresses = ("127.0.0.1", "::1") if target == "localhost" else (target,)
-    limit = asyncio.Semaphore(16)
+    limit = asyncio.Semaphore(512)
     loop = asyncio.get_running_loop()
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.check_hostname = False
@@ -97,11 +97,14 @@ async def check_listeners(target, ports, on_progress=None):
             for address in addresses:
                 start = loop.time()
                 try:
-                    _, writer = await asyncio.wait_for(asyncio.open_connection(address, port), 1.5)
+                    reader, writer = await asyncio.wait_for(asyncio.open_connection(address, port), 0.6)
                 except (OSError, asyncio.TimeoutError):
                     continue
                 elapsed = round((loop.time() - start) * 1000, 3)
                 protocol = "TCP"
+                if reader.at_eof():
+                    await close(writer)
+                    return {"port": port, "protocol": protocol, "connect_ms": elapsed}
                 try:
                     if hasattr(writer, "start_tls"):
                         await asyncio.wait_for(writer.start_tls(context, server_hostname=target), 1.5)
@@ -110,7 +113,7 @@ async def check_listeners(target, ports, on_progress=None):
                         _, writer = await asyncio.wait_for(
                             asyncio.open_connection(address, port, ssl=context, server_hostname=target), 1.5)
                     protocol = "TLS"
-                except (OSError, asyncio.TimeoutError):
+                except (OSError, asyncio.TimeoutError, ssl.SSLError):
                     pass
                 finally:
                     await close(writer)

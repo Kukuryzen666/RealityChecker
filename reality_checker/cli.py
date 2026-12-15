@@ -1505,7 +1505,7 @@ def diagnostic_command(argv):
     parser.add_argument("--width", type=int)
     parser.add_argument("--no-color", action="store_true")
     if command == "check":
-        parser.add_argument("--known-sni", action="store_true", help="Include known profiles in an offline report")
+        parser.add_argument("--known-sni", action="store_true", help="Include built-in and regional SNI profiles")
         parser.add_argument("--sni-file", type=Path, help="Probe domain names from a TXT or JSON file")
         parser.add_argument("--with-subnet", action="store_true", help="Probe the target IPv4 /24")
     if command in ("check", "dossier"):
@@ -1521,8 +1521,7 @@ def diagnostic_command(argv):
         parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help="Seconds per connection phase")
         parser.add_argument("--cafile", type=Path, help="Trusted local CA bundle")
     if command in ("ports", "dossier", "check"):
-        parser.add_argument("--ports", help="Up to 64 ports, ranges or common" +
-                            (" (requires --offline)" if command == "check" else ""))
+        parser.add_argument("--ports", help="Up to 64 ports, ranges or common")
     if command == "ports":
         parser.add_argument("target", nargs="?", default="localhost")
     elif command in ("check", "detect"):
@@ -1559,16 +1558,19 @@ def diagnostic_command(argv):
                 raise ValueError("Provide at least one host or --targets-file")
             args.target = args.targets[0]
             if command == "check" and (args.ports is not None or args.known_sni):
-                from .local_tls import cached_matrix
-
-                if not args.offline:
-                    raise ValueError("check --ports and --known-sni require --offline")
+                from .local_tls import cached_matrix, live_matrix
                 if (len(args.targets) != 1 or args.with_subnet or args.auto_sni or args.export_server
                         or args.export_client or (args.sni_db and not args.known_sni)):
                     raise ValueError("Expected one cached target without subnet, discovery or export options. "
                                      "--sni-db requires --known-sni")
                 ports = parse_ports(args.ports) if args.ports is not None else (args.port,)
-                sections = cached_matrix(args.target, ports, args.sni_file, args.sni, args.known_sni, args.sni_db)
+                if args.offline:
+                    sections = cached_matrix(args.target, ports, args.sni_file, args.sni, args.known_sni, args.sni_db)
+                else:
+                    with batch_progress(console, "TLS") as update:
+                        sections = asyncio.run(live_matrix(args.target, ports, args.sni_file, args.sni,
+                                                           args.known_sni, args.sni_db, args.timeout,
+                                                           on_progress=update))
                 print_diagnostics(args, console, sections, details)
                 return EXIT_OK
             if len(args.targets) > 1 or args.targets_file:
