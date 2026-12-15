@@ -1618,7 +1618,8 @@ def diagnostic_command(argv):
             ports = DEFAULT_PORTS
             if command == "dossier" and args.ports is not None:
                 ports = parse_ports(args.ports)
-            sections = service_report(args.target, args.port, args.cafile, args.timeout, args.offline, args.sni)
+            sections = service_report(args.target, args.port, args.cafile, args.timeout, args.offline, args.sni,
+                                      observe_mismatch=command == "dossier")
             if any("Error" in fields for fields in sections.values()):
                 status = EXIT_ERROR
             if command == "dossier" and not args.offline:

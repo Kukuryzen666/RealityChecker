@@ -37,6 +37,10 @@ def analyze_tls(sections):
     if error:
         verdict = "TLS CHECK FAILED"
         indicators.append(str(error))
+        if tls.get("Chain and hostname") == "Unverified retry":
+            indicators.append("Certificate and timings are from a separate unverified TLS connection.")
+        if service.get("Observation error"):
+            indicators.append(f"Observation failed: {service['Observation error']}")
     elif not version:
         verdict = "NO OBSERVATION"
         indicators.append("No completed TLS handshake was recorded.")
@@ -67,7 +71,7 @@ def analyze_tls(sections):
     return {
         "Verdict": verdict,
         "Classification": classification,
-        "Cert Domain": domains or None,
+        "Cert Domain": domains or tls.get("CN") or None,
         "self_signed": self_signed,
         "elevated_tls_overhead": elevated,
         "Source": service.get("Source", "Saved report"),
@@ -84,7 +88,7 @@ def analyze_tls(sections):
 
 def detect(target, port, sni, offline, cafile, timeout):
     try:
-        sections = service_report(target, port, cafile, timeout, offline, sni, tls13=True)
+        sections = service_report(target, port, cafile, timeout, offline, sni, tls13=True, observe_mismatch=True)
     except FileNotFoundError:
         if not offline:
             raise

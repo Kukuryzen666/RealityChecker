@@ -15,6 +15,25 @@ from reality_checker.detector import analyze_tls
 
 
 class ObservationTests(unittest.TestCase):
+    def test_retry_failure_preserves_mismatch(self):
+        error = ssl.SSLCertVerificationError(1, "Hostname mismatch")
+        error.verify_code = 62
+        error.peer_ip = "192.0.2.1"
+        with (tempfile.TemporaryDirectory() as home, patch.object(Path, "home", return_value=Path(home)),
+              patch("reality_checker.local_tls.local_tls", side_effect=error),
+              patch("reality_checker.local_tls._handshake", side_effect=TimeoutError) as retry,
+              redirect_stdout(io.StringIO()) as output):
+            self.assertEqual(main(["detect", "example.test", "--format", "json"]), 1)
+        observation = json.loads(output.getvalue())["TLS observations"]
+        self.assertIn("Hostname mismatch", observation["Indicators"][0])
+        self.assertIn("timed out", observation["Indicators"][1])
+        self.assertEqual(observation["Verdict"], "TLS CHECK FAILED")
+        retry.assert_awaited_once()
+        peer, port, _, identity, tls13, ctx = retry.await_args.args
+        self.assertEqual((peer, port, identity, tls13), ("192.0.2.1", 443, "example.test", True))
+        self.assertFalse(ctx.check_hostname)
+        self.assertEqual(ctx.verify_mode, ssl.CERT_NONE)
+
     def test_timing_and_missing_values(self):
         for tcp, tls, expected in [(10, 30, False), (10, 30.001, True), (20, 44, False),
                                    (20, 44.001, True), (100, 126, False), (0, 40, False),
@@ -108,6 +127,19 @@ class LocalDetectorTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(data["Classification"], "SELF-SIGNED TLS" if name == "local.test" else "TLS CHECK FAILED")
                     if not ok:
                         self.assertIn("CERTIFICATE_VERIFY_FAILED", data["Indicators"][0])
+                    if name == "wrong.test":
+                        for item in (observed, data):
+                            self.assertEqual(item["Cert Domain"], "local.test")
+                            self.assertEqual(item["Certificate names"], "local.test, urn:test")
+                            self.assertEqual(item["TLS"], "TLSv1.3")
+                            self.assertEqual(item["ALPN"], "h2")
+                            self.assertIn("Hostname mismatch", item["Indicators"][0])
+                            self.assertIn("unverified", item["Indicators"][1])
+                            self.assertGreaterEqual(item["TCP RTT (ms)"], 0)
+                            self.assertGreaterEqual(item["TLS RTT (ms)"], 0)
+                    elif not trust:
+                        self.assertIsNone(data["TLS"])
+                        self.assertIsNone(data["Cert Domain"])
                 self.assertEqual(data["Certificate names"], "local.test, urn:test")
                 self.assertEqual(data["Cert Domain"], "local.test")
                 self.assertIs(data["self_signed"], True)
@@ -116,6 +148,27 @@ class LocalDetectorTests(unittest.IsolatedAsyncioTestCase):
                 with redirect_stdout(io.StringIO()) as output:
                     self.assertEqual(main(["dossier", *args, "--format", "json"]), 0)
                 self.assertEqual(json.loads(output.getvalue())["TLS observations"], data)
+                ip_args = ["127.0.0.1", "--port", str(port), "--cafile", str(ca), "--format", "json"]
+                with (patch("reality_checker.cli.enrich_dossier"), patch("reality_checker.cli.add_ports"),
+                      patch("reality_checker.cli.auto_sni_report", return_value={}),
+                      redirect_stdout(io.StringIO()) as output):
+                    self.assertEqual(await asyncio.to_thread(main, ["dossier", *ip_args]), 1)
+                dossier = json.loads(output.getvalue())
+                self.assertEqual(dossier["Service"]["Verification code"], 64)
+                self.assertEqual(dossier["TLS"]["Chain and hostname"], "Unverified retry")
+                self.assertEqual(dossier["TLS observations"]["Cert Domain"], "local.test")
+                self.assertEqual(dossier["TLS observations"]["Verdict"], "TLS CHECK FAILED")
+                with redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(await asyncio.to_thread(main, ["detect", "127.0.0.1", *ip_args]), 1)
+                rows = json.loads(output.getvalue())["Results"]
+                self.assertEqual(len(rows), 2)
+                for row in rows:
+                    self.assertIn("IP address mismatch", row["Certificate / error"])
+                    self.assertEqual(row["Verdict"], "TLS CHECK FAILED")
+                    self.assertEqual(row["Cert Domain"], "local.test")
+                    self.assertEqual(row["TLS"], "TLSv1.3")
+                    self.assertGreaterEqual(row["TCP ms"], 0)
+                    self.assertGreaterEqual(row["TLS ms"], 0)
                 for fmt in (["plain", "rich"] if find_spec("rich") else ["plain"]):
                     with redirect_stdout(io.StringIO()) as output:
                         self.assertEqual(main(["detect", *args, "--format", fmt, "--no-color"]), 0)

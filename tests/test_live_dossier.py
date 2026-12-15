@@ -106,7 +106,7 @@ class LiveDossierTests(unittest.TestCase):
     @patch("asyncio.create_subprocess_exec")
     @patch("reality_checker.geo_traceroute.trace_command", return_value=["traceroute", IP])
     def test_live_and_offline(self, command, spawn, request, service):
-        service.side_effect = lambda *a: {"TLS": {"Peer IP": IP}}
+        service.return_value = {"TLS": {"Peer IP": IP}}
         request.return_value = io.BytesIO(json.dumps(DATA).encode())
         spawn.return_value = Mock(returncode=0, communicate=AsyncMock(return_value=(f"2 {IP} 7 ms".encode(), None)))
         calibration([0, 0, 2])

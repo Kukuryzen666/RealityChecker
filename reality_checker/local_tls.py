@@ -11,6 +11,8 @@ from pathlib import Path
 
 from .geo_traceroute import save_json
 
+_NAME_MISMATCH_CODES = (62, 64)  # OpenSSL X509_V_ERR_HOSTNAME_MISMATCH, X509_V_ERR_IP_ADDRESS_MISMATCH
+
 
 def _self_signed(der):
     from cryptography import x509
@@ -63,28 +65,52 @@ async def connect_service(host, port, timeout):
             raise
 
 
+def _observed_names(der):
+    from cryptography import x509
+
+    leaf = x509.load_der_x509_certificate(der)
+    try:
+        san = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    except x509.ExtensionNotFound:
+        san = []
+    except (x509.DuplicateExtension, x509.UnsupportedGeneralNameType) as exc:
+        raise ValueError(f"Invalid certificate extensions: {exc}") from exc
+    return {
+        "SAN": ", ".join(str(entry.value) for entry in san
+                         if isinstance(entry.value, (str, ipaddress.IPv4Address, ipaddress.IPv6Address))),
+        "DNS SAN": [entry.value for entry in san if isinstance(entry, x509.DNSName)],
+        "CN": ", ".join(a.value for a in leaf.subject.get_attributes_for_oid(x509.NameOID.COMMON_NAME)),
+    }
+
+
 async def local_tls(host, port, cafile, timeout, server_name=None, *, tls13=False):
     context = ssl.create_default_context(cafile=cafile)
+    return await _handshake(host, port, timeout, server_name or host, tls13, context)
+
+
+async def _handshake(host, port, timeout, identity, tls13, context):
     if tls13:
         context.minimum_version = ssl.TLSVersion.TLSv1_3
     context.set_alpn_protocols(["h2", "http/1.1"])
     loop = asyncio.get_running_loop()
     sock, elapsed = await asyncio.wait_for(connect_service(host, port, timeout), timeout)
     try:
+        peer = sock.getpeername()[0]
         connected = loop.time()
         _, writer = await asyncio.wait_for(
-            asyncio.open_connection(sock=sock, ssl=context, server_hostname=server_name or host),
+            asyncio.open_connection(sock=sock, ssl=context, server_hostname=identity),
             timeout,
         )
-    except BaseException:
+    except BaseException as exc:
         sock.close()
+        if isinstance(exc, ssl.SSLCertVerificationError):
+            exc.peer_ip = peer
         raise
     try:
         ready = loop.time()
         tls = writer.get_extra_info("ssl_object")
-        cert = tls.getpeercert()
         der = tls.getpeercert(binary_form=True)
-        return {
+        result = {
             "Peer IP": writer.get_extra_info("peername")[0],
             "TCP connect (ms)": round(elapsed * 1000, 3),
             "TLS handshake (ms)": round((ready - connected) * 1000, 3),
@@ -92,12 +118,17 @@ async def local_tls(host, port, cafile, timeout, server_name=None, *, tls13=Fals
             "ALPN": tls.selected_alpn_protocol(),
             "Cipher": tls.cipher()[0],
             "Key exchange": tls.group() if hasattr(tls, "group") else None,
-            "Chain and hostname": "Verified",
+            "SHA256": hashlib.sha256(der).hexdigest(),
+            "self_signed": _self_signed(der),
+        }
+        if context.verify_mode == ssl.CERT_NONE:
+            return {**result, "Chain and hostname": "Unverified retry", **_observed_names(der)}
+        cert = tls.getpeercert()
+        return {
+            **result, "Chain and hostname": "Verified",
             "SAN": ", ".join(name for _, name in cert.get("subjectAltName", ())),
             "DNS SAN": [name for kind, name in cert.get("subjectAltName", ()) if kind == "DNS"],
             "CN": ", ".join(v for group in cert.get("subject", ()) for k, v in group if k == "commonName"),
-            "SHA256": hashlib.sha256(der).hexdigest(),
-            "self_signed": _self_signed(der),
             "Expires": cert.get("notAfter"),
         }
     finally:
@@ -124,7 +155,7 @@ def read_cache(cache, host, identity, port):
     return data
 
 
-def service_report(target, port, cafile, timeout, offline, server_name=None, *, tls13=False):
+def service_report(target, port, cafile, timeout, offline, server_name=None, *, tls13=False, observe_mismatch=False):
     host = service_host(target)
     identity = dns_identity(server_name) if server_name is not None else host
     cache = cache_path(host, identity, port)
@@ -140,6 +171,15 @@ def service_report(target, port, cafile, timeout, offline, server_name=None, *, 
         except ssl.SSLCertVerificationError as exc:
             data["Error"] = str(exc)
             data["Verification code"] = exc.verify_code
+            if observe_mismatch and exc.verify_code in _NAME_MISMATCH_CODES:
+                context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                context.check_hostname = False
+                context.verify_mode = ssl.CERT_NONE
+                try:
+                    data["TLS"] = asyncio.run(_handshake(getattr(exc, "peer_ip", host), port, timeout,
+                                                         identity, tls13, context))
+                except (OSError, ValueError, TypeError) as retry:
+                    data["Observation error"] = str(retry) or "Observation timed out"
         except OSError as exc:
             data["Error"] = str(exc)
         save_json(cache, data)
