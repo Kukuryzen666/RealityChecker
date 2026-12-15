@@ -1559,9 +1559,10 @@ def diagnostic_command(argv):
             args.target = args.targets[0]
             if command in ("check", "detect") and (args.ports is not None or (command == "check" and args.known_sni)):
                 from .local_tls import cached_matrix, live_matrix
-                if (args.with_subnet or args.auto_sni or args.export_server or args.export_client
-                        or (command == "check" and (args.sni_file or args.sni_db) and len(args.targets) > 1)
-                        or (command == "check" and args.sni_db and not args.known_sni)):
+                if (getattr(args, "with_subnet", False) or getattr(args, "auto_sni", False)
+                        or getattr(args, "export_server", False) or getattr(args, "export_client", False)
+                        or (command == "check" and (getattr(args, "sni_file", None) or getattr(args, "sni_db", None)) and len(args.targets) > 1)
+                        or (command == "check" and getattr(args, "sni_db", None) and not getattr(args, "known_sni", False))):
                     raise ValueError("SNI file, subnet, discovery and export options require one target; "
                                      "--sni-db requires --known-sni")
                 ports = parse_ports(args.ports) if args.ports is not None else (args.port,)

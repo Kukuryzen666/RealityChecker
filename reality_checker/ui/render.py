@@ -508,7 +508,10 @@ def rich_diagnostics(width, sections, target, details):
         def observed_row(row):
             sni = row.get("Probed SNI") or "-"
             probes = row.get("Probe count", 1)
-            return [row.get("Port"), f"{sni} ({probes} probes)", row.get("Actual Cert SAN / CN"),
+            cert = row.get("Actual Cert SAN / CN") or "-"
+            if row.get("self_signed") is True or row.get("Self-Signed") is True:
+                cert += " (Self-Signed)"
+            return [row.get("Port"), f"{sni} ({probes} probes)", cert,
                     row.get("TLS"), row.get("ALPNs") or row.get("ALPN"), row.get("TLS RTT (ms)")]
         return Group(card("Batch Summary", sections["Batch"]),
                      listing("Verified Matches", verified, [[r[k] for k in verified] for r in sections["Matches"]]),

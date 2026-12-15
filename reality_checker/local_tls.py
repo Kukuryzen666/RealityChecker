@@ -176,7 +176,7 @@ def service_report(target, port, cafile, timeout, offline, server_name=None, *, 
         except ssl.SSLCertVerificationError as exc:
             data["Error"] = str(exc)
             data["Verification code"] = exc.verify_code
-            if observe_mismatch and exc.verify_code in _NAME_MISMATCH_CODES:
+            if observe_mismatch:
                 context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
                 context.check_hostname = False
                 context.verify_mode = ssl.CERT_NONE
@@ -285,7 +285,9 @@ async def probe_tls(target, port, sni_list, timeout=2.0):
                              "Actual Cert SAN / CN": " / ".join(filter(None, (tls.get("SAN"), tls.get("CN")))),
                              "TLS": tls.get("TLS version"), "ALPN": tls.get("ALPN"),
                              "TLS RTT (ms)": tls.get("TLS handshake (ms)"),
-                             "SHA256": tls.get("SHA256")} if tls.get("TLS version") else None))
+                             "SHA256": tls.get("SHA256"), "Self-Signed": bool(tls.get("self_signed")),
+                             "Trust": "Trusted" if verified else tls.get("Chain and hostname")}
+                            if tls.get("TLS version") else None))
         except (OSError, ValueError, TimeoutError, ssl.SSLError) as exc:
             results.append((None, None))
     return results

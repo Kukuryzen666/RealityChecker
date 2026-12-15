@@ -8,7 +8,7 @@ import unittest
 from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from reality_checker.cli import main
 from reality_checker.local_tls import service_host, service_report
@@ -123,6 +123,14 @@ class LocalTLSTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(report["TLS"]["TLS version"], "TLSv1.3")
             self.assertEqual(report["TLS"]["ALPN"], "h2")
             if not address:
+                from reality_checker.local_tls import live_matrix
+                with patch("reality_checker.port_check.check_listeners", new=AsyncMock(return_value=[
+                    {"port": port, "protocol": "TCP", "connect_ms": 0.0}
+                ])):
+                    observed = await live_matrix("127.0.0.1", (port,), sni=host, timeout=1.0)
+                self.assertEqual(len(observed["Observed"]), 1)
+                self.assertTrue(observed["Observed"][0]["Self-Signed"])
+                self.assertIn(host, observed["Observed"][0]["Actual Cert SAN / CN"])
                 names_file = self.root / "sni-names.txt"
                 names_file.write_text(host + "\n", encoding="utf-8")
                 with redirect_stdout(io.StringIO()) as output:
@@ -133,7 +141,7 @@ class LocalTLSTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(batch_code, 0)
                 self.assertEqual(batch["Batch"]["Matched"], 1)
                 self.assertEqual(batch["Matches"][0]["Server name"], host)
-                self.assertEqual(names, [host, host])
+                self.assertEqual(names[-2:], [host, host])
                 with redirect_stdout(io.StringIO()) as output:
                     subnet_code = await asyncio.to_thread(
                         main, ["check", "127.0.0.1/32", "--port", str(port), "--sni", host, "--cafile", str(ca),
