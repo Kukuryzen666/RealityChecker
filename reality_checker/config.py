@@ -6,6 +6,18 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Set
 
 # Default scan settings
+COMMON_PORTS = (80, 443, 4433, 5443, 6443, 7443, 8080, 8443, 8880, 9443, 10443,
+                2052, 2053, 2082, 2083, 2086, 2087, 2095, 2096)
+COMMON_SNI_PROFILES = (
+    "www.microsoft.com", "www.apple.com", "www.google.com", "dl.google.com",
+    "www.cloudflare.com", "yahoo.com", "login.yahoo.com", "github.com",
+    "www.amazon.com", "aws.amazon.com", "www.samsung.com", "www.nvidia.com",
+    "steampowered.com", "discord.com", "www.bing.com", "www.wikipedia.org",
+    "www.hetzner.de", "ubuntu.com", "archlinux.org", "www.mozilla.org",
+    "www.intel.com", "www.amd.com", "www.oracle.com", "www.digitalocean.com",
+    "www.ovhcloud.com", "www.debian.org", "www.python.org", "www.kernel.org",
+    "www.adobe.com", "www.ibm.com",
+)
 DEFAULT_TIMEOUT = 3.5  # seconds
 DEFAULT_CONCURRENCY = 64
 MAX_CONCURRENCY = 256

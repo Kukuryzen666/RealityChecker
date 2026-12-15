@@ -502,6 +502,13 @@ def rich_diagnostics(width, sections, target, details):
         rows = sections["Results"]
         return Group(card("Batch Summary", sections["Batch"]),
                      listing("TLS observations", tuple(rows[0]), [tuple(row.values()) for row in rows]))
+    if "Observed" in sections:
+        verified = ("Port", "SNI", "TLS", "ALPN", "Key Exchange", "TCP RTT (ms)", "TLS RTT (ms)")
+        observed = ("Port", "Probed SNI", "Actual Cert SAN / CN", "TLS", "ALPN", "TLS RTT (ms)")
+        return Group(card("Batch Summary", sections["Batch"]),
+                     listing("Verified Matches", verified, [[r[k] for k in verified] for r in sections["Matches"]]),
+                     listing("Observed TLS Endpoints (SAN)", observed,
+                             [[r[k] for k in observed] for r in sections["Observed"]]))
     if "Batch" in sections:
         return Group(card("Batch Summary", sections["Batch"]), matches(sections["Matches"]), *export_panels())
 

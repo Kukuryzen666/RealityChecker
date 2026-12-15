@@ -83,6 +83,7 @@ async def local_tls(host, port, cafile, timeout, server_name=None, *, tls13=Fals
         ready = loop.time()
         tls = writer.get_extra_info("ssl_object")
         cert = tls.getpeercert()
+        der = tls.getpeercert(binary_form=True)
         return {
             "Peer IP": writer.get_extra_info("peername")[0],
             "TCP connect (ms)": round(elapsed * 1000, 3),
@@ -94,7 +95,9 @@ async def local_tls(host, port, cafile, timeout, server_name=None, *, tls13=Fals
             "Chain and hostname": "Verified",
             "SAN": ", ".join(name for _, name in cert.get("subjectAltName", ())),
             "DNS SAN": [name for kind, name in cert.get("subjectAltName", ()) if kind == "DNS"],
-            "self_signed": _self_signed(tls.getpeercert(binary_form=True)),
+            "CN": ", ".join(v for group in cert.get("subject", ()) for k, v in group if k == "commonName"),
+            "SHA256": hashlib.sha256(der).hexdigest(),
+            "self_signed": _self_signed(der),
             "Expires": cert.get("notAfter"),
         }
     finally:
@@ -219,6 +222,68 @@ def saved_names(path, port):
     if not names:
         raise ValueError("No domain names in SNI file")
     return names
+
+
+def cached_matrix(target, ports, sni_file=None, sni=None, known_sni=False, sni_db=None):
+    from .sni_db import cached_profiles
+
+    host = service_host(target)
+    names = {host: None}
+    if sni:
+        names[dns_identity(sni)] = None
+    if known_sni:
+        names.update(dict.fromkeys(dns_identity(name) for name in cached_profiles(host, sni_db)))
+    matches, observed, opened = [], [], []
+    summary = {"Source": "Cached", "Target": host, "Ports checked": len(ports),
+               "Open TCP ports": opened, "Total probes": 0, "Missing": 0, "Invalid": 0,
+               "Unique certs observed": 0, "Without fingerprint": 0}
+    for port in ports:
+        seen = set()
+        identities = names | saved_names(sni_file, port) if sni_file else names
+        for name in identities:
+            try:
+                data = read_cache(cache_path(host, name, port), host, name, port)
+            except FileNotFoundError:
+                summary["Missing"] += 1
+                continue
+            except (OSError, ValueError, RecursionError):
+                summary["Invalid"] += 1
+                continue
+            tls = data["TLS"]
+            labels = ("TLS version", "ALPN", "Key exchange", "SAN", "CN", "SHA256")
+            timings = ("TCP connect (ms)", "TLS handshake (ms)")
+            if (any(v is not None and (not isinstance(v, str) or (v and not v.isprintable()))
+                    for v in map(tls.get, labels))
+                    or any(v is not None and (type(v) not in (int, float) or not 0 <= v < math.inf)
+                           for v in map(tls.get, timings))):
+                summary["Invalid"] += 1
+                continue
+            summary["Total probes"] += 1
+            if not tls.get("TLS version"):
+                continue
+            if port not in opened:
+                opened.append(port)
+            fields = {"TLS": tls["TLS version"], "ALPN": tls.get("ALPN")}
+            rtt = tls.get("TLS handshake (ms)")
+            if "Error" not in data and tls.get("Chain and hostname") == "Verified":
+                matches.append({"Port": port, "SNI": name, **fields, "Key Exchange": tls.get("Key exchange"),
+                                "TCP RTT (ms)": tls.get("TCP connect (ms)"), "TLS RTT (ms)": rtt})
+            fingerprint = (tls.get("SHA256") or "").lower()
+            if not re.fullmatch("[0-9a-f]{64}", fingerprint):
+                fingerprint = None
+            actual = " / ".join(dict.fromkeys(filter(None, (tls.get("SAN"), tls.get("CN")))))
+            if fingerprint in seen or not (actual or fingerprint):
+                continue
+            if fingerprint:
+                seen.add(fingerprint)
+            else:
+                summary["Without fingerprint"] += 1
+            observed.append({"Port": port, "Probed SNI": name, "Actual Cert SAN / CN": actual,
+                             **fields, "TLS RTT (ms)": rtt, "SHA256": fingerprint,
+                             "SAN": tls.get("SAN"), "CN": tls.get("CN")})
+        summary["Unique certs observed"] += len(seen)
+    summary["Matched"] = len(matches)
+    return {"Batch": summary, "Matches": matches, "Observed": observed}
 
 
 def cached_batch(target, port, sni_file=None, with_subnet=False, sni=None):

@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 from .batch import collect_results
+from .config import COMMON_PORTS
 
 
 DEFAULT_PORTS = (22, 80, 443, 8080, 8443)
@@ -14,11 +15,23 @@ LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 
 
 def parse_ports(value):
-    items = [item.strip() for item in value.split(",")]
-    if len(items) > 64 or any(not item.isascii() or not item.isdecimal() or len(item) > 5
-                              or not 1 <= int(item) <= 65535 for item in items):
-        raise ValueError("Expected up to 64 comma-separated TCP ports in 1..65535")
-    return tuple(dict.fromkeys(map(int, items)))
+    ports = []
+    for token in value.split(","):
+        item = token.strip().lower()
+        if item == "common":
+            group = COMMON_PORTS
+        else:
+            match = re.fullmatch(r"([0-9]{1,5})(?:\s*-\s*([0-9]{1,5}))?", item)
+            if not match:
+                raise ValueError("Expected a TCP port, range or common")
+            first, last = int(match[1]), int(match[2] or match[1])
+            if not 1 <= first <= last <= 65535:
+                raise ValueError("Expected ascending TCP ports in 1..65535")
+            group = range(first, last + 1)
+        if len(ports) + len(group) > 64:
+            raise ValueError("Expected up to 64 TCP ports before deduplication")
+        ports.extend(group)
+    return tuple(dict.fromkeys(ports))
 
 
 def listening_ports():

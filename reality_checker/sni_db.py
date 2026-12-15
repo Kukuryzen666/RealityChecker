@@ -33,12 +33,41 @@ def _affinity(row, target, subnet):
     return "/24" if nearby else None
 
 
-def candidate_details(path, country=None, asn=None, limit=30, *, target=None):
+def _verified_records(path):
     root = database_path(path)
     records = json.loads((root / "sni_verified_full.json").read_text(encoding="utf-8-sig"))
     if not isinstance(records, list):
         raise ValueError("Invalid verified SNI database")
-    records = [r for r in records if isinstance(r, dict) and isinstance(r.get("domain"), str)]
+    return [r for r in records if isinstance(r, dict) and isinstance(r.get("domain"), str)]
+
+
+def cached_profiles(host, path):
+    from .config import COMMON_SNI_PROFILES
+    from .rdap import registration
+
+    try:
+        address = ip_address(host)
+    except ValueError:
+        return COMMON_SNI_PROFILES
+    country = registration(address, offline=True).get("Registration country")
+    if not country:
+        return COMMON_SNI_PROFILES
+    records = _verified_records(path)
+    direct = [r for r in records if r.get("hosting_type") == "direct"
+              and str(r.get("country_code")).upper() == country]
+    def score(row):
+        value = row.get("reliability_score")
+        return value if type(value) in (int, float) else -1
+
+    names = dict.fromkeys(r["domain"].strip().lower().rstrip(".")
+                          for r in sorted(direct, key=score, reverse=True))
+    names.pop("", None)
+    return (*COMMON_SNI_PROFILES, *list(names)[:20])
+
+
+def candidate_details(path, country=None, asn=None, limit=30, *, target=None):
+    root = database_path(path)
+    records = _verified_records(root)
     affinity = {}
     if target is not None:
         target = ip_address(target)

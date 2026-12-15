@@ -1397,6 +1397,12 @@ def render_diagnostics(sections):
 
     if "Batch" in sections:
         text = render_dossier({"Batch": sections["Batch"]})
+        if "Observed" in sections:
+            for key, title in (("Matches", "Verified Matches"), ("Observed", "Observed TLS Endpoints (SAN)")):
+                text += f"\n\n[{title}]\n" + "\n".join(
+                    "  ".join(f"{k}={v}" for k, v in row.items() if v is not None)
+                    for row in sections[key])
+            return text
         results = sections.get("Results", sections.get("Matches"))
         if not results:
             return text
@@ -1499,6 +1505,7 @@ def diagnostic_command(argv):
     parser.add_argument("--width", type=int)
     parser.add_argument("--no-color", action="store_true")
     if command == "check":
+        parser.add_argument("--known-sni", action="store_true", help="Include known profiles in an offline report")
         parser.add_argument("--sni-file", type=Path, help="Probe domain names from a TXT or JSON file")
         parser.add_argument("--with-subnet", action="store_true", help="Probe the target IPv4 /24")
     if command in ("check", "dossier"):
@@ -1513,8 +1520,9 @@ def diagnostic_command(argv):
         parser.add_argument("--sni", metavar="NAME", help="DNS name for TLS SNI and certificate verification")
         parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT, help="Seconds per connection phase")
         parser.add_argument("--cafile", type=Path, help="Trusted local CA bundle")
-    if command in ("ports", "dossier"):
-        parser.add_argument("--ports", help="Up to 64 comma-separated TCP ports")
+    if command in ("ports", "dossier", "check"):
+        parser.add_argument("--ports", help="Up to 64 ports, ranges or common" +
+                            (" (requires --offline)" if command == "check" else ""))
     if command == "ports":
         parser.add_argument("target", nargs="?", default="localhost")
     elif command in ("check", "detect"):
@@ -1550,6 +1558,19 @@ def diagnostic_command(argv):
             if not args.targets:
                 raise ValueError("Provide at least one host or --targets-file")
             args.target = args.targets[0]
+            if command == "check" and (args.ports is not None or args.known_sni):
+                from .local_tls import cached_matrix
+
+                if not args.offline:
+                    raise ValueError("check --ports and --known-sni require --offline")
+                if (len(args.targets) != 1 or args.with_subnet or args.auto_sni or args.export_server
+                        or args.export_client or (args.sni_db and not args.known_sni)):
+                    raise ValueError("Expected one cached target without subnet, discovery or export options. "
+                                     "--sni-db requires --known-sni")
+                ports = parse_ports(args.ports) if args.ports is not None else (args.port,)
+                sections = cached_matrix(args.target, ports, args.sni_file, args.sni, args.known_sni, args.sni_db)
+                print_diagnostics(args, console, sections, details)
+                return EXIT_OK
             if len(args.targets) > 1 or args.targets_file:
                 if command == "check" and (args.sni_file or args.with_subnet or args.auto_sni or args.sni_db
                                            or args.export_server or args.export_client or any("/" in t for t in args.targets)):

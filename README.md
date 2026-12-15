@@ -11,6 +11,28 @@ Install the Python dependencies with:
 pip install -r requirements.txt
 ```
 
+### Cached certificate reports
+
+```sh
+python -m reality check 192.0.2.7 --offline --ports 443,8443-8445 --known-sni --format json
+python -m reality check 192.0.2.7 --offline --ports common --sni-file names.txt
+```
+
+For `check`, either `--ports` or `--known-sni` selects a cache-only report and
+requires `--offline`. Port expressions accept up to 64 entries after range
+expansion, before deduplication. Use bare DNS names in multi-port files.
+The host itself is included. Known profiles include 30 built-in names and
+up to 20 direct domains ranked by reliability when a fresh cached RDAP
+registration country is available for the target IP.
+
+Open ports reflect saved TLS sessions only. Missing records tell nothing
+about current reachability. Total probes counts readable valid cache records.
+Matches reflect verification at capture time. Observed includes available
+certificate metadata even for failed checks. An error alone cannot reveal
+a certificate. SHA-256 fingerprints are counted once per port. Legacy
+observations without fingerprints are shown separately in the count
+Without fingerprint and excluded from the unique count.
+
 The main diagnostic commands are:
 
 ```sh

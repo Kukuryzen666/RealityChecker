@@ -56,6 +56,12 @@ class ListenerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("2.750", output.getvalue())
 
     def test_ports(self):
+        self.assertEqual(parse_ports("443,8000-8010,8001,65535"), (443, *range(8000, 8011), 65535))
+        self.assertEqual(parse_ports("common"), (80, 443, 4433, 5443, 6443, 7443, 8080, 8443, 8880, 9443,
+                                                 10443, 2052, 2053, 2082, 2083, 2086, 2087, 2095, 2096))
+        for value in ("0-3", "2-1", "1-65535", "1-64,65", "65535-65536", "1-2-3"):
+            with self.assertRaises(ValueError):
+                parse_ports(value)
         self.assertEqual(parse_ports("22, 443,22,65535"), (22, 443, 65535))
         self.assertEqual(len(parse_ports(",".join(map(str, range(1, 65))))), 64)
         for value in ("", "22,", "-1", "0", "65536", "80.0", "1," * 64 + "2"):

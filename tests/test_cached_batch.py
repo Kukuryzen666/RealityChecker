@@ -53,6 +53,44 @@ class CachedBatchTests(unittest.TestCase):
             self.assertEqual(row["Key exchange"], "X25519")
             self.assertEqual(row["TCP connect (ms)"], 4.5)
 
+    def test_matrix(self):
+        host = "192.0.2.7"
+        path = self.root / "names.txt"
+        path.write_text("wrong.example\ngithub.com\n")
+        for port, name in [(443, "github.com"), (443, "wrong.example"), (8443, "wrong.example")]:
+            tls = {"TLS version": "TLSv1.3", "ALPN": "h2", "TLS handshake (ms)": 5,
+                   "SAN": "github.com", "CN": "", "SHA256": "a" * 64, "Chain and hostname": "Verified"}
+            data = {"Host": host, "Server name": name, "Port": port, "TLS": tls}
+            if name == "wrong.example":
+                data["Error"] = "Hostname mismatch"
+            save_json(cache_path(host, name, port), data)
+        args = [host, "--ports", "443,8443-8444", "--known-sni", "--sni-file", str(path)]
+        report = self.report(*args)
+        self.assertEqual(report["Batch"]["Open TCP ports"], [443, 8443])
+        self.assertEqual(report["Batch"]["Total probes"], 3)
+        self.assertEqual(report["Batch"]["Unique certs observed"], 2)
+        self.assertEqual([r["SNI"] for r in report["Matches"]], ["github.com"])
+        self.assertEqual([r["Port"] for r in report["Observed"]], [443, 8443])
+        self.assertEqual(report["Observed"][1]["Actual Cert SAN / CN"], "github.com")
+        for fmt in ("rich", "plain"):
+            with redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(main(["check", *args, "--offline", "--format", fmt, "--width", "140"]), 0)
+            self.assertIn("Observed TLS Endpoints (SAN)", output.getvalue())
+            self.assertIn("Verified Matches", output.getvalue())
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(main(["check", *args]), 1)
+
+    def test_profile_selection(self):
+        host = "192.0.2.7"
+        records = [{"domain": f"d{i}.example", "country_code": "DE", "hosting_type": "direct",
+                    "reliability_score": i} for i in range(21)]
+        (self.root / "sni_verified_full.json").write_text(json.dumps(records))
+        for name in ("d0.example", "d20.example", "www.apple.com"):
+            self.save(host, name)
+        with patch("reality_checker.rdap.registration", return_value={"Registration country": "DE"}):
+            report = self.report(host, "--known-sni", "--sni-db", str(self.root))
+        self.assertEqual([r["SNI"] for r in report["Matches"]], ["www.apple.com", "d20.example"])
+
     def test_subnet(self):
         self.save("192.0.2.7", alpn="http/1.1")
         self.save("192.0.2.255")
