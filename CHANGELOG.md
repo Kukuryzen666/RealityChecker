@@ -2,6 +2,12 @@
 
 All notable changes to **Reality** are documented in this file.
 
+## [4.0.3] - 2026-12-15
+
+### Added
+- Support arbitrary `--ports` ranges, including the full `1-65535` range, and batch targets from `--targets-file` for `check` and `detect`.
+- Report self-signed and untrusted certificates, and deduplicate entries in `Observed TLS Endpoints (SAN)`.
+
 ## [4.0.0] - 2026-12-14
 
 ### Added
