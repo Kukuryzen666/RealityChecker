@@ -323,11 +323,13 @@ async def live_matrix(target, ports, sni_file=None, sni=None, known_sni=False, s
             if match:
                 matches.append(match)
             if observation:
+                observation["Host"] = host
                 observed.append(observation)
         done += 1
         if on_progress:
             on_progress(done, len(jobs), len(matches), batch)
-    unique = {(row["Port"], row.get("SHA256")) for row in observed if row.get("SHA256")}
+    observed = _group_observations(observed)
+    unique = {(row["Host"], row["Port"], row.get("SHA256") or row.get("SAN")) for row in observed}
     return {"Batch": {"Source": "Live", "Target": host, "Ports checked": len(ports),
                       "Open TCP ports": opened, "Total probes": len(jobs), "Matched": len(matches),
                       "Unique certs observed": len(unique)},
@@ -343,7 +345,7 @@ def cached_matrix(target, ports, sni_file=None, sni=None, known_sni=False, sni_d
         names[dns_identity(sni)] = None
     if known_sni:
         names.update(dict.fromkeys(dns_identity(name) for name in cached_profiles(host, sni_db)))
-    matches, observed, opened = [], [], []
+    matches, observations, opened = [], [], []
     summary = {"Source": "Cached", "Target": host, "Ports checked": len(ports),
                "Open TCP ports": opened, "Total probes": 0, "Missing": 0, "Invalid": 0,
                "Unique certs observed": 0, "Without fingerprint": 0}
@@ -382,18 +384,36 @@ def cached_matrix(target, ports, sni_file=None, sni=None, known_sni=False, sni_d
             if not re.fullmatch("[0-9a-f]{64}", fingerprint):
                 fingerprint = None
             actual = " / ".join(dict.fromkeys(filter(None, (tls.get("SAN"), tls.get("CN")))))
-            if fingerprint in seen or not (actual or fingerprint):
-                continue
             if fingerprint:
                 seen.add(fingerprint)
             else:
                 summary["Without fingerprint"] += 1
-            observed.append({"Port": port, "Probed SNI": name, "Actual Cert SAN / CN": actual,
+            observations.append({"Host": host, "Port": port, "Probed SNI": name, "Actual Cert SAN / CN": actual,
                              **fields, "TLS RTT (ms)": rtt, "SHA256": fingerprint,
-                             "SAN": tls.get("SAN"), "CN": tls.get("CN")})
+                             "SAN": tls.get("SAN"), "CN": tls.get("CN"),
+                             "Trust": tls.get("Chain and hostname"),
+                             "Self-Signed": bool(tls.get("self_signed"))})
         summary["Unique certs observed"] += len(seen)
     summary["Matched"] = len(matches)
-    return {"Batch": summary, "Matches": matches, "Observed": observed}
+    return {"Batch": summary, "Matches": matches, "Observed": _group_observations(observations)}
+
+
+def _group_observations(rows):
+    groups = {}
+    for row in rows:
+        key = (row.get("Host"), row.get("Port"), row.get("SHA256") or row.get("SAN"))
+        if not key[2]:
+            continue
+        group = groups.get(key)
+        if group is None:
+            group = {**row, "Probe count": 0, "ALPNs": []}
+            groups[key] = group
+        group["Probe count"] += 1
+        if row.get("ALPN") and row["ALPN"] not in group["ALPNs"]:
+            group["ALPNs"].append(row["ALPN"])
+    for group in groups.values():
+        group["ALPNs"] = ", ".join(group["ALPNs"])
+    return list(groups.values())
 
 
 def cached_batch(target, port, sni_file=None, with_subnet=False, sni=None):
