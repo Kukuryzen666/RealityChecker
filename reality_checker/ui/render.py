@@ -484,7 +484,7 @@ def observed_tables(sections, target=""):
 
 def _format_sub_details(finding):
     """Build compact Details / Headers summary for one subscription route finding."""
-    from reality_checker.sub_probe import decode_profile_title
+    from reality_checker.sub_probe import decode_profile_title, decode_subscription_userinfo
 
     parts = []
     headers = finding.get("Headers") or {}
@@ -495,8 +495,12 @@ def _format_sub_details(finding):
         parts.append(f"location: {location}")
     if title := decode_profile_title(headers.get("profile-title")):
         parts.append(f"title: {title}")
-    if userinfo := headers.get("subscription-userinfo"):
-        parts.append(f"userinfo: {userinfo}")
+    if raw_ui := headers.get("subscription-userinfo"):
+        parsed_ui = decode_subscription_userinfo(raw_ui)
+        if parsed_ui and parsed_ui.get("traffic"):
+            parts.append(f"traffic: {parsed_ui['traffic']}")
+        else:
+            parts.append(f"userinfo: {raw_ui}")
     if auth := headers.get("www-authenticate"):
         parts.append(f"auth: {auth}")
     if not parts and (server := headers.get("server")):
@@ -509,8 +513,51 @@ def _format_sub_details(finding):
     return text or "-"
 
 
+def _format_endpoint_security(ep):
+    sec = ep.get("security")
+    tr = ep.get("transport")
+    ep_type = ep.get("type")
+    flow = ep.get("flow")
+    if sec and sec != "none":
+        if tr and tr not in ("tcp", "raw", "quic") and tr != sec:
+            base = f"{sec} ({tr})"
+        else:
+            base = sec
+    else:
+        base = ep_type or tr or "none"
+    return f"{base} / {flow}" if flow else base
+
+
+def _format_pbk_sid(ep):
+    pbk = ep.get("pbk")
+    sid = ep.get("sid")
+    if pbk and sid:
+        return f"{pbk} / {sid}"
+    if pbk:
+        return pbk
+    if sid:
+        return f"- / {sid}"
+    return "-"
+
+
+def _format_live_cert_cell(row):
+    status = row.get("Status")
+    if status in ("Unreachable", "Invalid"):
+        return row.get("Error") or "-"
+    cert = row.get("Actual Cert SAN / CN") or "-"
+    if status == "Self-Signed":
+        return f"{cert} (Self-Signed)"
+    if status == "Untrusted CA":
+        issuer = row.get("Issuer")
+        return f"{cert} (Untrusted CA: {issuer})" if issuer else f"{cert} (Untrusted CA)"
+    if status == "Cert Mismatch":
+        issuer = row.get("Issuer")
+        return f"{cert} (Mismatch; CA: {issuer})" if issuer else f"{cert} (Mismatch)"
+    return cert
+
+
 def sub_tables(sections):
-    """Build structured tables for ``reality sub`` findings and extracted endpoints."""
+    """Build structured tables for ``reality sub`` findings, extracted endpoints, and live node checks."""
     findings = sections.get("Findings") or []
     path_rows = []
     for row in findings:
@@ -530,17 +577,40 @@ def sub_tables(sections):
     if endpoints:
         tables.append((
             "Extracted Reality / Proxy Endpoints",
-            ("Path", "Proto", "Host:Port", "SNI", "PBK", "SID", "FP"),
+            ("Remark", "Proto", "Host:Port", "Security", "SNI", "FP", "PBK / SID"),
             [[
-                ep.get("path") or "-",
+                ep.get("remark") or "-",
                 ep.get("protocol") or "-",
                 ep.get("host:port") or "-",
+                _format_endpoint_security(ep),
                 ep.get("sni") or "-",
-                ep.get("pbk") or "-",
-                ep.get("sid") or "-",
                 ep.get("fp") or "-",
+                _format_pbk_sid(ep),
             ] for ep in endpoints],
         ))
+    if "Live Verification" in sections:
+        live_rows = sections.get("Live Verification") or []
+        has_geo = any(k in row for row in live_rows for k in ("ASN", "Provider", "Country"))
+        geo_cols = ("ASN / Country",) if has_geo else ()
+        headers = (
+            "Remark", "Host:Port", "SNI", "Status", "TLS", "ALPN",
+            "Key Exchange", "TLS RTT (ms)", *geo_cols, "Actual Cert SAN / CN",
+        )
+        rows = []
+        for row in live_rows:
+            rows.append([
+                row.get("Remark") or "-",
+                row.get("Host:Port") or "-",
+                row.get("SNI") or "-",
+                row.get("Status") or "-",
+                row.get("TLS") or "-",
+                row.get("ALPN") or "-",
+                row.get("Key Exchange") or "-",
+                row.get("TLS RTT (ms)"),
+                *((_geo_summary(row),) if has_geo else ()),
+                _format_live_cert_cell(row),
+            ])
+        tables.append(("Live Node Verification", headers, rows))
     return tables
 
 
@@ -584,8 +654,10 @@ def rich_diagnostics(width, sections, target, details):
         table = Table(title=Text(visible_text(title), "heading"), title_justify="left",
                       box=box.SIMPLE_HEAD, border_style="muted", header_style="bold cyan",
                       padding=(0, 1), expand=True)
-        for key in headers:
-            numeric = key == "#" or "RTT" in key or key in ("Score", "Port", "Status", "Size")
+        for idx, key in enumerate(headers):
+            numeric = key == "#" or "RTT" in key or key in ("Score", "Port", "Size") or (
+                key == "Status" and bool(rows) and all(isinstance(r[idx], int) or r[idx] is None for r in rows)
+            )
             table.add_column(key, overflow="fold", justify="right" if numeric else "left")
         if not rows:
             table.add_row("—", "None", "—")
@@ -624,10 +696,11 @@ def rich_diagnostics(width, sections, target, details):
             "Profile": Path.home() / ".reality" / "calibration.json",
         })
     if "Subscription Probe" in sections:
-        return Group(
-            card("Subscription Probe", sections["Subscription Probe"]),
-            *(listing(title, headers, rows) for title, headers, rows in sub_tables(sections)),
-        )
+        sub_blocks = [card("Subscription Probe", sections["Subscription Probe"])]
+        if sections.get("Subscription Metadata"):
+            sub_blocks.append(card("Subscription Metadata", sections["Subscription Metadata"]))
+        sub_blocks.extend(listing(title, headers, rows) for title, headers, rows in sub_tables(sections))
+        return Group(*sub_blocks)
     if "Results" in sections:
         rows = sections["Results"]
         return Group(card("Batch Summary", sections["Batch"]),

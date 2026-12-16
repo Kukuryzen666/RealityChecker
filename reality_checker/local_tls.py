@@ -382,6 +382,8 @@ async def probe_tls(target, port, sni_list, timeout=2.0):
                             {"Port": port, "Probed SNI": name,
                              "Actual Cert SAN / CN": " / ".join(filter(None, (tls.get("SAN"), tls.get("CN")))),
                              "TLS": tls.get("TLS version"), "ALPN": tls.get("ALPN"),
+                             "Key Exchange": tls.get("Key exchange"),
+                             "TCP RTT (ms)": tls.get("TCP connect (ms)"),
                              "TLS RTT (ms)": tls.get("TLS handshake (ms)"),
                              "SHA256": tls.get("SHA256"), "Self-Signed": bool(tls.get("self_signed")),
                              "Issuer": tls.get("Issuer"),

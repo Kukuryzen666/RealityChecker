@@ -65,7 +65,7 @@ EXAMPLES = """\
   reality.py check HOST [--sni NAME] [--port 443] [--cafile CA.pem] [--offline]
   reality.py detect [HOST ...] [--targets-file FILE] [--offline]  проверка TLS 1.3
   reality.py ports [TARGET] [--ports 22,80,443,8080,8443]
-  reality.py sub URL [--sample-url URL] [--tokens-file FILE] [--wordlist FILE]
+  reality.py sub [URL] [--file FILE] [--sample-url URL] [--verify-nodes] [--with-geo]
   reality.py calibrate [LAT LON BASELINE_MS]
   reality.py dossier HOST [--port 443] [--offline]
   reality.py dossier IP_OR_CIDR REPORT.json [--claimed LAT LON] [--trace-file FILE] [--rdap FILE] [--offline]
@@ -1397,7 +1397,11 @@ def _ascii_table(headers, rows):
     """Format aligned plain-text columns with header underlines for piped/non-Rich output."""
     if not rows:
         return "  None"
-    right = {i for i, key in enumerate(headers) if key == "#" or "RTT" in key or key in ("Score", "Port", "Status", "Size")}
+    right = {
+        i for i, key in enumerate(headers)
+        if key == "#" or "RTT" in key or key in ("Score", "Port", "Size")
+        or (key == "Status" and bool(rows) and all(isinstance(r[i], int) or r[i] is None for r in rows))
+    }
     formatted = []
     for row in rows:
         cells = []
@@ -1427,6 +1431,8 @@ def render_diagnostics(sections):
         from .ui.render import sub_tables
 
         parts = [render_dossier({"Subscription Probe": sections["Subscription Probe"]})]
+        if sections.get("Subscription Metadata"):
+            parts.append(render_dossier({"Subscription Metadata": sections["Subscription Metadata"]}))
         for title, headers, rows in sub_tables(sections):
             parts.append(f"[{title}]\n{_ascii_table(headers, rows)}")
         return "\n\n".join(parts)
@@ -1630,12 +1636,15 @@ def diagnostic_command(argv):
         parser.add_argument("values", nargs="*", type=float, metavar="N",
                             help="LAT LON BASELINE_MS, or omit to show the current profile")
     elif command == "sub":
-        parser.add_argument("url", help="Subscription base URL or domain")
+        parser.add_argument("url", nargs="?", help="Subscription URL or base domain")
+        parser.add_argument("-f", "--file", type=Path, help="Local subscription file (Base64, URI list, JSON, or Clash YAML)")
         parser.add_argument("--wordlist", type=Path, help="UTF-8 file with extra paths to probe")
         parser.add_argument("--tokens-file", type=Path, help="UTF-8 file with candidate subscription tokens")
         parser.add_argument("--sample-url", help="Sample subscription URL to infer token format and candidate")
-        parser.add_argument("--concurrency", type=int, default=10, help="Concurrent HTTP requests (default: 10)")
-        parser.add_argument("--timeout", type=float, default=5.0, help="Seconds per HTTP request (default: 5.0)")
+        parser.add_argument("--verify-nodes", action="store_true", help="Verify extracted nodes via live TLS/Reality handshake")
+        parser.add_argument("--with-geo", action="store_true", help="Enrich verified nodes with RDAP ASN and country")
+        parser.add_argument("--concurrency", type=int, default=10, help="Concurrent HTTP/TLS requests (default: 10)")
+        parser.add_argument("--timeout", type=float, default=5.0, help="Seconds per HTTP/TLS request (default: 5.0)")
         parser.add_argument("--insecure", action="store_true", help="Ignore TLS certificate and hostname errors")
     else:
         parser.add_argument("target", help="TLS host or IP, or cached CIDR with --offline" if command == "check" else "TLS host or saved report IP/CIDR")
@@ -1727,22 +1736,43 @@ def diagnostic_command(argv):
         elif command == "calibrate":
             sections = {"Calibration": calibration(args.values or None) or {"Status": "Not configured"}}
         elif command == "sub":
-            from .sub_probe import probe_subscription
+            from .sub_probe import inspect_subscription_file, probe_subscription
 
             if args.concurrency < 1 or not math.isfinite(args.timeout) or args.timeout <= 0:
                 raise ValueError("Expected --concurrency >= 1 and a positive finite --timeout")
-            args.target = args.url
-            with batch_progress(console, "Sub") as update:
-                sections = asyncio.run(probe_subscription(
-                    args.url,
-                    wordlist=args.wordlist,
-                    tokens_file=args.tokens_file,
-                    sample_url=args.sample_url,
-                    concurrency=args.concurrency,
-                    timeout=args.timeout,
-                    insecure=args.insecure,
-                    on_progress=update,
-                ))
+            if bool(args.url) == bool(args.file):
+                raise ValueError("Provide either a subscription URL or --file")
+            if args.with_geo and not args.verify_nodes:
+                raise ValueError("--with-geo requires --verify-nodes")
+            if args.file and (args.wordlist or args.tokens_file):
+                raise ValueError("--wordlist and --tokens-file require a subscription URL")
+            if args.file:
+                args.target = str(args.file)
+                with batch_progress(console, "Verify") if args.verify_nodes else nullcontext() as update:
+                    sections = asyncio.run(inspect_subscription_file(
+                        args.file,
+                        sample_url=args.sample_url,
+                        verify_nodes=args.verify_nodes,
+                        with_geo=args.with_geo,
+                        concurrency=args.concurrency,
+                        timeout=args.timeout,
+                        on_verify_progress=update if args.verify_nodes else None,
+                    ))
+            else:
+                args.target = args.url
+                with batch_progress(console, "Sub") as update:
+                    sections = asyncio.run(probe_subscription(
+                        args.url,
+                        wordlist=args.wordlist,
+                        tokens_file=args.tokens_file,
+                        sample_url=args.sample_url,
+                        concurrency=args.concurrency,
+                        timeout=args.timeout,
+                        insecure=args.insecure,
+                        verify_nodes=args.verify_nodes,
+                        with_geo=args.with_geo,
+                        on_progress=update,
+                    ))
         elif command == "dossier" and args.report:
             if args.ports is not None:
                 raise ValueError("--ports requires a live dossier")
