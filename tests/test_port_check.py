@@ -83,7 +83,7 @@ class ListenerTests(unittest.IsolatedAsyncioTestCase):
         async with await asyncio.start_server(close, "127.0.0.1", 0) as first:
             async with await asyncio.start_server(close, "127.0.0.1", 0) as second:
                 ports = [server.sockets[0].getsockname()[1] for server in (first, second)]
-                options = ["--ports", ",".join(map(str, ports)), "--format", "json"]
+                options = ["--port", str(ports[0]), "--ports", ",".join(map(str, ports)), "--format", "json"]
                 with patch("reality_checker.port_check.listening_ports", return_value=set(ports)):
                     with redirect_stdout(io.StringIO()) as output:
                         self.assertEqual(await asyncio.to_thread(main, ["ports", *options]), 0)

@@ -1566,7 +1566,10 @@ def diagnostic_command(argv):
                     raise ValueError("SNI file, subnet, discovery and export options require one target; "
                                      "--sni-db requires --known-sni")
                 ports = parse_ports(args.ports) if args.ports is not None else (args.port,)
-                combined = {"Batch": {"Targets": len(args.targets)}, "Matches": [], "Observed": []}
+                combined = {
+                    "Batch": {"Targets": len(args.targets), "Target": ", ".join(args.targets), "Open TCP ports": []},
+                    "Matches": [], "Observed": [], "Open ports": [],
+                }
                 for host in args.targets:
                     if args.offline:
                         result = cached_matrix(host, ports, getattr(args, "sni_file", None), args.sni,
@@ -1574,9 +1577,14 @@ def diagnostic_command(argv):
                     else:
                         result = asyncio.run(live_matrix(host, ports, getattr(args, "sni_file", None), args.sni,
                                                          getattr(args, "known_sni", False), getattr(args, "sni_db", None), args.timeout))
-                    for key in ("Matches", "Observed"):
+                    for key in ("Matches", "Observed", "Open ports"):
                         combined[key].extend({"Host": host, **row} for row in result.get(key, []))
-                    for key, value in result.get("Batch", {}).items():
+                    batch = result.get("Batch", {})
+                    for port in batch.get("Open TCP ports", ()):
+                        combined["Batch"]["Open TCP ports"].append(f"{host}:{port}" if len(args.targets) > 1 else port)
+                    for key, value in batch.items():
+                        if key in ("Target", "Open TCP ports"):
+                            continue
                         if isinstance(value, int):
                             combined["Batch"][key] = combined["Batch"].get(key, 0) + value
                         elif key not in combined["Batch"]:

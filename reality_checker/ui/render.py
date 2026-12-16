@@ -503,20 +503,46 @@ def rich_diagnostics(width, sections, target, details):
         return Group(card("Batch Summary", sections["Batch"]),
                      listing("TLS observations", tuple(rows[0]), [tuple(row.values()) for row in rows]))
     if "Observed" in sections:
-        verified = ("Port", "SNI", "TLS", "ALPN", "Key Exchange", "TCP RTT (ms)", "TLS RTT (ms)")
-        observed = ("Port", "Probed SNI / Probes", "Actual Cert SAN / CN", "TLS", "ALPN", "TLS RTT (ms)")
+        hosts = {r.get("Host") for key in ("Matches", "Observed", "Open ports")
+                 for r in sections.get(key, ()) if r.get("Host")}
+        multi = sections.get("Batch", {}).get("Targets", 1) > 1 or len(hosts) > 1
+        prefix = ("Host",) if multi else ()
+        verified = (*prefix, "Port", "SNI", "TLS", "ALPN", "Key Exchange", "TCP RTT (ms)", "TLS RTT (ms)")
+        observed = (*prefix, "Port", "Probed SNI / Probes", "Actual Cert SAN / CN", "TLS", "ALPN", "TLS RTT (ms)")
         def observed_row(row):
             sni = row.get("Probed SNI") or "-"
             probes = row.get("Probe count", 1)
             cert = row.get("Actual Cert SAN / CN") or "-"
             if row.get("self_signed") is True or row.get("Self-Signed") is True:
                 cert += " (Self-Signed)"
-            return [row.get("Port"), f"{sni} ({probes} probes)", cert,
+            elif row.get("Trust") == "Unverified retry":
+                issuer = row.get("Issuer")
+                cert += f" (Untrusted CA: {issuer})" if issuer else " (Untrusted CA)"
+            cols = [row.get("Port"), f"{sni} ({probes} probes)", cert,
                     row.get("TLS"), row.get("ALPNs") or row.get("ALPN"), row.get("TLS RTT (ms)")]
-        return Group(card("Batch Summary", sections["Batch"]),
-                     listing("Verified Matches", verified, [[r[k] for k in verified] for r in sections["Matches"]]),
-                     listing("Observed TLS Endpoints (SAN)", observed,
-                             [observed_row(r) for r in sections["Observed"]]))
+            return [row.get("Host") or target, *cols] if multi else cols
+        tls_ports = {(r.get("Host") or target, r.get("Port")) for r in sections["Observed"]}
+        open_ports = [r for r in sections.get("Open ports", [])
+                      if (r.get("Host") or target, r.get("port", r.get("Port"))) not in tls_ports]
+        blocks = [
+            card("Batch Summary", sections["Batch"]),
+            listing("Verified Matches", verified,
+                    [[(r.get("Host") or target) if k == "Host" else r.get(k) for k in verified]
+                     for r in sections["Matches"]]),
+            listing("Observed TLS Endpoints (SAN)", observed,
+                    [observed_row(r) for r in sections["Observed"]]),
+        ]
+        if open_ports:
+            blocks.append(listing(
+                "Open Ports (Non-TLS)",
+                (*prefix, "Port", "Protocol", "Connect RTT (ms)"),
+                [([r.get("Host") or target] if multi else []) + [
+                    r.get("port", r.get("Port")),
+                    r.get("protocol", r.get("Protocol")),
+                    r.get("connect_ms", r.get("Connect RTT (ms)")),
+                ] for r in open_ports],
+            ))
+        return Group(*blocks)
     if "Batch" in sections:
         return Group(card("Batch Summary", sections["Batch"]), matches(sections["Matches"]), *export_panels())
 

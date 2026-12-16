@@ -80,6 +80,7 @@ def _observed_names(der):
                          if isinstance(entry.value, (str, ipaddress.IPv4Address, ipaddress.IPv6Address))),
         "DNS SAN": [entry.value for entry in san if isinstance(entry, x509.DNSName)],
         "CN": ", ".join(a.value for a in leaf.subject.get_attributes_for_oid(x509.NameOID.COMMON_NAME)),
+        "Issuer": ", ".join(a.value for a in leaf.issuer.get_attributes_for_oid(x509.NameOID.COMMON_NAME)),
     }
 
 
@@ -160,7 +161,8 @@ def read_cache(cache, host, identity, port):
     return data
 
 
-def service_report(target, port, cafile, timeout, offline, server_name=None, *, tls13=False, observe_mismatch=False):
+def service_report(target, port, cafile, timeout, offline, server_name=None, *, tls13=False,
+                   observe_mismatch=False, observe_untrusted=False):
     host = service_host(target)
     identity = dns_identity(server_name) if server_name is not None else host
     cache = cache_path(host, identity, port)
@@ -176,7 +178,7 @@ def service_report(target, port, cafile, timeout, offline, server_name=None, *, 
         except ssl.SSLCertVerificationError as exc:
             data["Error"] = str(exc)
             data["Verification code"] = exc.verify_code
-            if observe_mismatch:
+            if observe_untrusted or (observe_mismatch and exc.verify_code in _NAME_MISMATCH_CODES):
                 context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
                 context.check_hostname = False
                 context.verify_mode = ssl.CERT_NONE
@@ -274,7 +276,7 @@ async def probe_tls(target, port, sni_list, timeout=2.0):
     for name in sni_list:
         try:
             data = await asyncio.to_thread(service_report, target, port, None, timeout, False, name,
-                                           tls13=True, observe_mismatch=True)
+                                           tls13=True, observe_untrusted=True)
             service = data.get("Service") or data.get("Localhost", {})
             tls = data.get("TLS", {})
             verified = not service.get("Error") and tls.get("Chain and hostname") == "Verified"
@@ -286,6 +288,7 @@ async def probe_tls(target, port, sni_list, timeout=2.0):
                              "TLS": tls.get("TLS version"), "ALPN": tls.get("ALPN"),
                              "TLS RTT (ms)": tls.get("TLS handshake (ms)"),
                              "SHA256": tls.get("SHA256"), "Self-Signed": bool(tls.get("self_signed")),
+                             "Issuer": tls.get("Issuer"),
                              "Trust": "Trusted" if verified else tls.get("Chain and hostname")}
                             if tls.get("TLS version") else None))
         except (OSError, ValueError, TimeoutError, ssl.SSLError) as exc:
@@ -335,7 +338,7 @@ async def live_matrix(target, ports, sni_file=None, sni=None, known_sni=False, s
     return {"Batch": {"Source": "Live", "Target": host, "Ports checked": len(ports),
                       "Open TCP ports": opened, "Total probes": len(jobs), "Matched": len(matches),
                       "Unique certs observed": len(unique)},
-            "Matches": matches, "Observed": observed}
+            "Matches": matches, "Observed": observed, "Open ports": rows}
 
 
 def cached_matrix(target, ports, sni_file=None, sni=None, known_sni=False, sni_db=None):
