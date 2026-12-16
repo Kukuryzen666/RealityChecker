@@ -556,6 +556,30 @@ def _format_live_cert_cell(row):
     return cert
 
 
+def _live_verification_table(live_rows):
+    has_geo = any(k in row for row in live_rows for k in ("ASN", "Provider", "Country"))
+    geo_cols = ("ASN / Country",) if has_geo else ()
+    headers = (
+        "Remark", "Host:Port", "SNI", "Status", "TLS", "ALPN",
+        "Key Exchange", "TLS RTT (ms)", *geo_cols, "Actual Cert SAN / CN",
+    )
+    rows = []
+    for row in live_rows:
+        rows.append([
+            row.get("Remark") or "-",
+            row.get("Host:Port") or "-",
+            row.get("SNI") or "-",
+            row.get("Status") or "-",
+            row.get("TLS") or "-",
+            row.get("ALPN") or "-",
+            row.get("Key Exchange") or "-",
+            row.get("TLS RTT (ms)"),
+            *((_geo_summary(row),) if has_geo else ()),
+            _format_live_cert_cell(row),
+        ])
+    return ("Live Node Verification", headers, rows)
+
+
 def sub_tables(sections):
     """Build structured tables for ``reality sub`` findings, extracted endpoints, and live node checks."""
     findings = sections.get("Findings") or []
@@ -589,28 +613,44 @@ def sub_tables(sections):
             ] for ep in endpoints],
         ))
     if "Live Verification" in sections:
-        live_rows = sections.get("Live Verification") or []
-        has_geo = any(k in row for row in live_rows for k in ("ASN", "Provider", "Country"))
-        geo_cols = ("ASN / Country",) if has_geo else ()
-        headers = (
-            "Remark", "Host:Port", "SNI", "Status", "TLS", "ALPN",
-            "Key Exchange", "TLS RTT (ms)", *geo_cols, "Actual Cert SAN / CN",
-        )
-        rows = []
-        for row in live_rows:
-            rows.append([
-                row.get("Remark") or "-",
-                row.get("Host:Port") or "-",
-                row.get("SNI") or "-",
-                row.get("Status") or "-",
-                row.get("TLS") or "-",
-                row.get("ALPN") or "-",
-                row.get("Key Exchange") or "-",
-                row.get("TLS RTT (ms)"),
-                *((_geo_summary(row),) if has_geo else ()),
-                _format_live_cert_cell(row),
-            ])
-        tables.append(("Live Node Verification", headers, rows))
+        tables.append(_live_verification_table(sections.get("Live Verification") or []))
+    return tables
+
+
+def osint_tables(sections):
+    """Build structured tables for ``reality osint`` discovered routes and verified subscriptions."""
+    records = sections.get("Discovered URLs & Routes") or []
+    rows = [
+        [
+            row.get("Category") or "-",
+            row.get("Source") or "-",
+            row.get("URL") or row.get("Path") or "-",
+            row.get("Status"),
+        ]
+        for row in records
+    ]
+    tables = [
+        ("Discovered URLs & Routes", ("Category", "Source", "URL / Path", "Status"), rows),
+    ]
+    if "Verified Subscriptions" in sections:
+        sub_rows = [
+            [
+                item.get("URL") or "-",
+                item.get("Profile title") or "-",
+                item.get("Traffic") or "-",
+                item.get("Endpoints", 0),
+                item.get("Alive TLS", 0),
+                item.get("Status") or "-",
+            ]
+            for item in (sections.get("Verified Subscriptions") or [])
+        ]
+        tables.append((
+            "Verified Subscriptions",
+            ("URL", "Profile Title", "Traffic", "Endpoints", "Alive TLS", "Status"),
+            sub_rows,
+        ))
+    if sections.get("Live Verification"):
+        tables.append(_live_verification_table(sections["Live Verification"]))
     return tables
 
 
@@ -655,7 +695,7 @@ def rich_diagnostics(width, sections, target, details):
                       box=box.SIMPLE_HEAD, border_style="muted", header_style="bold cyan",
                       padding=(0, 1), expand=True)
         for idx, key in enumerate(headers):
-            numeric = key == "#" or "RTT" in key or key in ("Score", "Port", "Size") or (
+            numeric = key == "#" or "RTT" in key or key in ("Score", "Port", "Size", "Endpoints", "Alive TLS") or (
                 key == "Status" and bool(rows) and all(isinstance(r[idx], int) or r[idx] is None for r in rows)
             )
             table.add_column(key, overflow="fold", justify="right" if numeric else "left")
@@ -701,6 +741,10 @@ def rich_diagnostics(width, sections, target, details):
             sub_blocks.append(card("Subscription Metadata", sections["Subscription Metadata"]))
         sub_blocks.extend(listing(title, headers, rows) for title, headers, rows in sub_tables(sections))
         return Group(*sub_blocks)
+    if "Passive OSINT Discovery" in sections:
+        osint_blocks = [card("Passive OSINT Discovery", sections["Passive OSINT Discovery"])]
+        osint_blocks.extend(listing(title, headers, rows) for title, headers, rows in osint_tables(sections))
+        return Group(*osint_blocks)
     if "Results" in sections:
         rows = sections["Results"]
         return Group(card("Batch Summary", sections["Batch"]),

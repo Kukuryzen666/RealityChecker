@@ -1847,3 +1847,27 @@ async def probe_subscription(
         result["Live Verification"] = live_rows
 
     return result
+
+
+async def inspect_subscription_url(
+    url: str,
+    *,
+    concurrency: int = 10,
+    timeout: float = 5.0,
+    insecure: bool = False,
+    verify_nodes: bool = False,
+    with_geo: bool = False,
+    on_progress: Optional[Callable[[int, int, int, str], None]] = None,
+    on_verify_progress: Optional[Callable[[int, int, int, str], None]] = None,
+) -> dict[str, Any]:
+    """Inspect a single subscription URL and optionally verify extracted nodes."""
+    return await probe_subscription(
+        url,
+        concurrency=concurrency,
+        timeout=timeout,
+        insecure=insecure,
+        verify_nodes=verify_nodes,
+        with_geo=with_geo,
+        on_progress=on_progress,
+        on_verify_progress=on_verify_progress,
+    )

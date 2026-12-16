@@ -66,6 +66,7 @@ EXAMPLES = """\
   reality.py detect [HOST ...] [--targets-file FILE] [--offline]  проверка TLS 1.3
   reality.py ports [TARGET] [--ports 22,80,443,8080,8443]
   reality.py sub [URL] [--file FILE] [--sample-url URL] [--verify-nodes] [--with-geo]
+  reality.py osint DOMAIN [--no-js] [--verify-subs] [--timeout 10]
   reality.py calibrate [LAT LON BASELINE_MS]
   reality.py dossier HOST [--port 443] [--offline]
   reality.py dossier IP_OR_CIDR REPORT.json [--claimed LAT LON] [--trace-file FILE] [--rdap FILE] [--offline]
@@ -1399,7 +1400,7 @@ def _ascii_table(headers, rows):
         return "  None"
     right = {
         i for i, key in enumerate(headers)
-        if key == "#" or "RTT" in key or key in ("Score", "Port", "Size")
+        if key == "#" or "RTT" in key or key in ("Score", "Port", "Size", "Endpoints", "Alive TLS")
         or (key == "Status" and bool(rows) and all(isinstance(r[i], int) or r[i] is None for r in rows))
     }
     formatted = []
@@ -1434,6 +1435,14 @@ def render_diagnostics(sections):
         if sections.get("Subscription Metadata"):
             parts.append(render_dossier({"Subscription Metadata": sections["Subscription Metadata"]}))
         for title, headers, rows in sub_tables(sections):
+            parts.append(f"[{title}]\n{_ascii_table(headers, rows)}")
+        return "\n\n".join(parts)
+
+    if "Passive OSINT Discovery" in sections:
+        from .ui.render import osint_tables
+
+        parts = [render_dossier({"Passive OSINT Discovery": sections["Passive OSINT Discovery"]})]
+        for title, headers, rows in osint_tables(sections):
             parts.append(f"[{title}]\n{_ascii_table(headers, rows)}")
         return "\n\n".join(parts)
 
@@ -1646,6 +1655,12 @@ def diagnostic_command(argv):
         parser.add_argument("--concurrency", type=int, default=10, help="Concurrent HTTP/TLS requests (default: 10)")
         parser.add_argument("--timeout", type=float, default=5.0, help="Seconds per HTTP/TLS request (default: 5.0)")
         parser.add_argument("--insecure", action="store_true", help="Ignore TLS certificate and hostname errors")
+    elif command == "osint":
+        parser.add_argument("domain", help="Target domain name (e.g. example.com)")
+        parser.add_argument("--no-js", action="store_true", help="Disable frontend HTML/JS bundle route extraction")
+        parser.add_argument("--verify-subs", action="store_true", help="Verify discovered Subscription Candidate URLs via live TLS")
+        parser.add_argument("--timeout", type=float, default=10.0, help="Seconds per HTTP/TLS request (default: 10.0)")
+        parser.add_argument("--insecure", action="store_true", help="Ignore TLS certificate and hostname errors for frontend fetch")
     else:
         parser.add_argument("target", help="TLS host or IP, or cached CIDR with --offline" if command == "check" else "TLS host or saved report IP/CIDR")
     if command == "dossier":
@@ -1773,6 +1788,19 @@ def diagnostic_command(argv):
                         with_geo=args.with_geo,
                         on_progress=update,
                     ))
+        elif command == "osint":
+            from .osint_finder import discover_domain_urls
+
+            if not math.isfinite(args.timeout) or args.timeout <= 0:
+                raise ValueError("Expected a positive finite --timeout")
+            args.target = args.domain
+            sections = asyncio.run(discover_domain_urls(
+                args.domain,
+                timeout=args.timeout,
+                scan_js=not args.no_js,
+                verify_subs=args.verify_subs,
+                insecure=args.insecure,
+            ))
         elif command == "dossier" and args.report:
             if args.ports is not None:
                 raise ValueError("--ports requires a live dossier")
@@ -1830,7 +1858,7 @@ def diagnostic_command(argv):
 
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    if argv and argv[0] in ("calibrate", "dossier", "check", "ports", "detect", "sub"):
+    if argv and argv[0] in ("calibrate", "dossier", "check", "ports", "detect", "sub", "osint"):
         return diagnostic_command(argv)
     parser = build_parser()
     args = parser.parse_args(argv)

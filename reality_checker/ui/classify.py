@@ -179,14 +179,14 @@ def metric_role(key, value):
         return "ok"
     if value == "TLS VERIFIED":
         return "ok"
-    if value in ("NO OBSERVATION", "TLS OBSERVED", "Self-Signed", "Untrusted CA"):
+    if value in ("NO OBSERVATION", "TLS OBSERVED", "Self-Signed", "Untrusted CA", "Subscription Candidate"):
         return "warn"
     if value is False or value in (
         "TLS CHECK FAILED", "Failed", "Incompatible", "Unavailable",
         "Below fiber estimate", "Cert Mismatch", "Unreachable", "Invalid",
     ):
         return "bad"
-    if value in ("cdn", "Cached", "Saved response", "Saved output", "Insufficient evidence"):
+    if value in ("cdn", "Cached", "Saved response", "Saved output", "Insufficient evidence", "Template"):
         return "warn"
     if value is True or value in ("Matched", "Verified", "direct", "TLSv1.3", "h2", "X25519", "Consistent with fiber estimate"):
         return "ok"
@@ -194,7 +194,12 @@ def metric_role(key, value):
         return "ok" if ("X25519" in str(value).upper() or "MLKEM" in str(value).upper()) else ""
     if key in ("TLS", "ALPN"):
         return "bad"
+    if value == "Asset":
+        return "muted"
+    if value == "API Endpoint":
+        return "accent"
     return "accent" if key in (
         "Host", "Target", "Peer IP", "SNI", "Domain", "ASN", "Network",
-        "Path", "Host:Port", "Normalized URL", "Remark", "Profile title", "Token entropy",
+        "Path", "Host:Port", "Normalized URL", "Remark", "Profile title",
+        "Token entropy", "URL / Path",
     ) else ""
