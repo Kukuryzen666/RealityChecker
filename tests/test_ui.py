@@ -253,6 +253,96 @@ class TestRender(unittest.TestCase):
         )
         self.assertNotIn("\033", text)
 
+    def test_multi_host_batch_tables_rich_and_plain(self):
+        from reality_checker.ui.console import make_console
+
+        sections = {
+            "Batch": {
+                "Targets": 2,
+                "Target": "alpha.test, beta.test",
+                "Open TCP ports": ["alpha.test:443", "beta.test:80", "beta.test:22"],
+                "Matched": 1,
+            },
+            "Matches": [
+                {
+                    "Host": "alpha.test",
+                    "Port": 443,
+                    "SNI": "cdn.example",
+                    "TLS": "TLSv1.3",
+                    "ALPN": "h2",
+                    "Key Exchange": "X25519",
+                    "TCP RTT (ms)": 4.2,
+                    "TLS RTT (ms)": 9.8,
+                }
+            ],
+            "Observed": [
+                {
+                    "Host": "alpha.test",
+                    "Port": 443,
+                    "Probed SNI": "cdn.example",
+                    "Probe count": 2,
+                    "Actual Cert SAN / CN": "edge.test",
+                    "TLS": "TLSv1.3",
+                    "ALPN": "h2",
+                    "TLS RTT (ms)": 9.8,
+                    "Self-Signed": False,
+                    "Trust": "Unverified retry",
+                    "Issuer": "Corp Root CA",
+                },
+                {
+                    "Host": "beta.test",
+                    "Port": 8443,
+                    "Probed SNI": "beta.test",
+                    "Probe count": 1,
+                    "Actual Cert SAN / CN": "beta.test",
+                    "TLS": "TLSv1.3",
+                    "ALPN": "h2",
+                    "TLS RTT (ms)": 12.1,
+                    "Self-Signed": True,
+                    "Trust": "Unverified retry",
+                    "Issuer": "beta.test",
+                },
+            ],
+            "Open ports": [
+                {"Host": "alpha.test", "port": 443, "protocol": "TLS", "connect_ms": 4.2, "Banner": None},
+                {
+                    "Host": "beta.test",
+                    "port": 80,
+                    "protocol": "HTTP",
+                    "connect_ms": 1.25,
+                    "Banner": "HTTP/1.1 301 -> https://beta.test/ (nginx)",
+                },
+                {
+                    "Host": "beta.test",
+                    "port": 22,
+                    "protocol": "TCP",
+                    "connect_ms": 0.9,
+                    "Banner": "SSH-2.0-OpenSSH_9.6",
+                },
+            ],
+        }
+        console = make_console("rich", 160, no_color=True)
+        console.rich.file = io.StringIO()
+        console.rich.record = True
+        console.rich.print(render.rich_diagnostics(160, sections, "alpha.test", {}))
+        rich_text = console.rich.export_text()
+        plain_text = cli.render_diagnostics(sections)
+
+        for rendered in (rich_text, plain_text):
+            self.assertIn("Verified Matches", rendered)
+            self.assertIn("Observed TLS Endpoints (SAN)", rendered)
+            self.assertIn("Open Ports (Non-TLS)", rendered)
+            self.assertIn("Host", rendered)
+            self.assertIn("Banner / Details", rendered)
+            self.assertIn("alpha.test", rendered)
+            self.assertIn("beta.test", rendered)
+            self.assertIn("edge.test (Untrusted CA: Corp Root CA)", rendered)
+            self.assertIn("beta.test (Self-Signed)", rendered)
+            self.assertIn("HTTP/1.1 301 -> https://beta.test/ (nginx)", rendered)
+            self.assertIn("SSH-2.0-OpenSSH_9.6", rendered)
+            self.assertNotIn("Actual Cert SAN / CN=", rendered)
+        self.assertIn("----", plain_text)
+
 
 class TestProgressReporter(unittest.TestCase):
     def test_stopped_scan_does_not_emit_fake_completion(self):

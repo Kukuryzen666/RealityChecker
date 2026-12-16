@@ -423,6 +423,52 @@ def hotkeys(title, options, width, hint=None, selected=None):
                  border_style="cyan", width=width, title_align="left")
 
 
+def observed_tables(sections, target=""):
+    """Build structured (title, headers, rows) tables for multi-port observations."""
+    hosts = {r.get("Host") for key in ("Matches", "Observed", "Open ports")
+             for r in sections.get(key, ()) if r.get("Host")}
+    multi = sections.get("Batch", {}).get("Targets", 1) > 1 or len(hosts) > 1
+    prefix = ("Host",) if multi else ()
+    verified = (*prefix, "Port", "SNI", "TLS", "ALPN", "Key Exchange", "TCP RTT (ms)", "TLS RTT (ms)")
+    observed = (*prefix, "Port", "Probed SNI / Probes", "Actual Cert SAN / CN", "TLS", "ALPN", "TLS RTT (ms)")
+
+    def observed_row(row):
+        sni = row.get("Probed SNI") or "-"
+        probes = row.get("Probe count", 1)
+        cert = row.get("Actual Cert SAN / CN") or "-"
+        if row.get("self_signed") is True or row.get("Self-Signed") is True:
+            cert += " (Self-Signed)"
+        elif row.get("Trust") == "Unverified retry":
+            issuer = row.get("Issuer")
+            cert += f" (Untrusted CA: {issuer})" if issuer else " (Untrusted CA)"
+        cols = [row.get("Port"), f"{sni} ({probes} probes)", cert,
+                row.get("TLS"), row.get("ALPNs") or row.get("ALPN"), row.get("TLS RTT (ms)")]
+        return [row.get("Host") or target, *cols] if multi else cols
+
+    tls_ports = {(r.get("Host") or target, r.get("Port")) for r in sections["Observed"]}
+    open_ports = [r for r in sections.get("Open ports", [])
+                  if (r.get("Host") or target, r.get("port", r.get("Port"))) not in tls_ports]
+    tables = [
+        ("Verified Matches", verified,
+         [[(r.get("Host") or target) if k == "Host" else r.get(k) for k in verified]
+          for r in sections["Matches"]]),
+        ("Observed TLS Endpoints (SAN)", observed,
+         [observed_row(r) for r in sections["Observed"]]),
+    ]
+    if open_ports:
+        tables.append((
+            "Open Ports (Non-TLS)",
+            (*prefix, "Port", "Protocol", "Connect RTT (ms)", "Banner / Details"),
+            [([r.get("Host") or target] if multi else []) + [
+                r.get("port", r.get("Port")),
+                r.get("protocol", r.get("Protocol")),
+                r.get("connect_ms", r.get("Connect RTT (ms)")),
+                r.get("Banner", r.get("banner")),
+            ] for r in open_ports],
+        ))
+    return tables
+
+
 def rich_diagnostics(width, sections, target, details):
     from pathlib import Path
     from rich import box
@@ -503,46 +549,10 @@ def rich_diagnostics(width, sections, target, details):
         return Group(card("Batch Summary", sections["Batch"]),
                      listing("TLS observations", tuple(rows[0]), [tuple(row.values()) for row in rows]))
     if "Observed" in sections:
-        hosts = {r.get("Host") for key in ("Matches", "Observed", "Open ports")
-                 for r in sections.get(key, ()) if r.get("Host")}
-        multi = sections.get("Batch", {}).get("Targets", 1) > 1 or len(hosts) > 1
-        prefix = ("Host",) if multi else ()
-        verified = (*prefix, "Port", "SNI", "TLS", "ALPN", "Key Exchange", "TCP RTT (ms)", "TLS RTT (ms)")
-        observed = (*prefix, "Port", "Probed SNI / Probes", "Actual Cert SAN / CN", "TLS", "ALPN", "TLS RTT (ms)")
-        def observed_row(row):
-            sni = row.get("Probed SNI") or "-"
-            probes = row.get("Probe count", 1)
-            cert = row.get("Actual Cert SAN / CN") or "-"
-            if row.get("self_signed") is True or row.get("Self-Signed") is True:
-                cert += " (Self-Signed)"
-            elif row.get("Trust") == "Unverified retry":
-                issuer = row.get("Issuer")
-                cert += f" (Untrusted CA: {issuer})" if issuer else " (Untrusted CA)"
-            cols = [row.get("Port"), f"{sni} ({probes} probes)", cert,
-                    row.get("TLS"), row.get("ALPNs") or row.get("ALPN"), row.get("TLS RTT (ms)")]
-            return [row.get("Host") or target, *cols] if multi else cols
-        tls_ports = {(r.get("Host") or target, r.get("Port")) for r in sections["Observed"]}
-        open_ports = [r for r in sections.get("Open ports", [])
-                      if (r.get("Host") or target, r.get("port", r.get("Port"))) not in tls_ports]
-        blocks = [
+        return Group(
             card("Batch Summary", sections["Batch"]),
-            listing("Verified Matches", verified,
-                    [[(r.get("Host") or target) if k == "Host" else r.get(k) for k in verified]
-                     for r in sections["Matches"]]),
-            listing("Observed TLS Endpoints (SAN)", observed,
-                    [observed_row(r) for r in sections["Observed"]]),
-        ]
-        if open_ports:
-            blocks.append(listing(
-                "Open Ports (Non-TLS)",
-                (*prefix, "Port", "Protocol", "Connect RTT (ms)"),
-                [([r.get("Host") or target] if multi else []) + [
-                    r.get("port", r.get("Port")),
-                    r.get("protocol", r.get("Protocol")),
-                    r.get("connect_ms", r.get("Connect RTT (ms)")),
-                ] for r in open_ports],
-            ))
-        return Group(*blocks)
+            *(listing(title, headers, rows) for title, headers, rows in observed_tables(sections, target)),
+        )
     if "Batch" in sections:
         return Group(card("Batch Summary", sections["Batch"]), matches(sections["Matches"]), *export_panels())
 
@@ -606,9 +616,13 @@ def rich_diagnostics(width, sections, target, details):
     if "Error" in inventory:
         blocks.append(card("Local TCP listeners", inventory))
     if "Open ports" in sections:
-        blocks.append(listing("Open Ports · " + target, ("Port", "Protocol", "Connect RTT (ms)"),
-                              [(r["port"], r["protocol"], r["connect_ms"])
-                               for r in sections["Open ports"]]))
+        open_rows = sections["Open ports"]
+        has_banner = any(r.get("Banner", r.get("banner")) for r in open_rows)
+        headers = ("Port", "Protocol", "Connect RTT (ms)", "Banner / Details") if has_banner else ("Port", "Protocol", "Connect RTT (ms)")
+        blocks.append(listing("Open Ports · " + target, headers,
+                              [(r["port"], r["protocol"], r["connect_ms"], r.get("Banner", r.get("banner"))) if has_banner
+                               else (r["port"], r["protocol"], r["connect_ms"])
+                               for r in open_rows]))
     if "SNI candidates" in sections:
         probes = sections["SNI candidates"]
         blocks.append(card("SNI · Batch Summary", {k: v for k, v in probes.items() if k != "Matches"}))

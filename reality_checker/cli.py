@@ -1392,17 +1392,46 @@ def print_diagnostics(args, console, sections, details):
             print(json.dumps(snippet, indent=2) if isinstance(snippet, dict) else snippet)
 
 
+def _ascii_table(headers, rows):
+    """Format aligned plain-text columns with header underlines for piped/non-Rich output."""
+    if not rows:
+        return "  None"
+    right = {i for i, key in enumerate(headers) if key == "#" or "RTT" in key or key in ("Score", "Port")}
+    formatted = []
+    for row in rows:
+        cells = []
+        for i, value in enumerate(row):
+            if value is None:
+                text = "-"
+            elif headers[i] == "Connect RTT (ms)" and isinstance(value, (int, float)):
+                text = f"{value:.3f}"
+            else:
+                text = "".join(c if c.isprintable() else " " for c in str(value))
+            cells.append(text)
+        formatted.append(cells)
+    all_rows = [list(headers), *formatted]
+    widths = [max(len(val) for val in col) for col in zip(*all_rows)]
+    lines = [
+        "  ".join(val.rjust(w) if i in right else val.ljust(w) for i, (val, w) in enumerate(zip(row, widths))).rstrip()
+        for row in all_rows
+    ]
+    lines.insert(1, "  ".join("-" * w for w in widths))
+    return "\n".join(lines)
+
+
 def render_diagnostics(sections):
     from .dossier_builder import render_dossier
 
     if "Batch" in sections:
         text = render_dossier({"Batch": sections["Batch"]})
         if "Observed" in sections:
-            for key, title in (("Matches", "Verified Matches"), ("Observed", "Observed TLS Endpoints (SAN)")):
-                text += f"\n\n[{title}]\n" + "\n".join(
-                    "  ".join(f"{k}={v}" for k, v in row.items() if v is not None)
-                    for row in sections[key])
-            return text
+            from .ui.render import observed_tables
+
+            target = "" if sections["Batch"].get("Targets", 1) > 1 else sections["Batch"].get("Target", "")
+            parts = [text]
+            for title, headers, rows in observed_tables(sections, target):
+                parts.append(f"[{title}]\n{_ascii_table(headers, rows)}")
+            return "\n\n".join(parts)
         results = sections.get("Results", sections.get("Matches"))
         if not results:
             return text
@@ -1431,8 +1460,11 @@ def render_diagnostics(sections):
     text = render_dossier(fields)
     if "Open ports" not in sections:
         return text
-    rows = [f"  {row['port']:>5}  {row['protocol']:<8}  {row['connect_ms']:>12.3f}"
-            for row in sections["Open ports"]]
+    rows = [
+        f"  {row['port']:>5}  {row['protocol']:<8}  {row['connect_ms']:>12.3f}"
+        + (f"  {row['Banner']}" if row.get("Banner") else "")
+        for row in sections["Open ports"]
+    ]
     heading = "[Open ports]\n   Port  Protocol  Connect (ms)\n"
     return (text + "\n\n" if text else "") + heading + "\n".join(rows or ["  None"])
 

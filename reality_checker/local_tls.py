@@ -1,4 +1,5 @@
 import asyncio
+import functools
 import hashlib
 import ipaddress
 import json
@@ -12,6 +13,101 @@ from pathlib import Path
 from .geo_traceroute import save_json
 
 _NAME_MISMATCH_CODES = (62, 64)  # OpenSSL X509_V_ERR_HOSTNAME_MISMATCH, X509_V_ERR_IP_ADDRESS_MISMATCH
+_SSL_CTRL_GET_NEGOTIATED_GROUP = 134
+
+
+@functools.lru_cache(maxsize=1)
+def _load_openssl():
+    """Return loaded (libssl, libcrypto) CDLL handles matching Python's _ssl module."""
+    import ctypes
+    import ctypes.util
+    import sys
+
+    def load_first(candidates):
+        for candidate in candidates:
+            if not candidate:
+                continue
+            try:
+                return ctypes.CDLL(str(candidate))
+            except OSError:
+                continue
+        return None
+
+    ssl_candidates, crypto_candidates = [], []
+    ssl_file = getattr(sys.modules.get("_ssl"), "__file__", None)
+    if ssl_file:
+        dll_dir = Path(ssl_file).resolve().parent
+        pattern = ("libssl*.dll", "libcrypto*.dll") if sys.platform == "win32" else ("libssl*", "libcrypto*")
+        ssl_candidates.extend(sorted(dll_dir.glob(pattern[0])))
+        crypto_candidates.extend(sorted(dll_dir.glob(pattern[1])))
+    if sys.platform != "win32":
+        try:
+            maps = Path("/proc/self/maps").read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            maps = ""
+        for line in maps.splitlines():
+            path = line.split()[-1] if line.split() else ""
+            if "/libssl" in path and path not in ssl_candidates:
+                ssl_candidates.append(path)
+            elif "/libcrypto" in path and path not in crypto_candidates:
+                crypto_candidates.append(path)
+    ssl_candidates.extend((ctypes.util.find_library("ssl"), "libssl.so.3", "libssl.so.1.1", "libssl.dylib", "libssl-3.dll"))
+    crypto_candidates.extend((ctypes.util.find_library("crypto"), "libcrypto.so.3", "libcrypto.so.1.1", "libcrypto.dylib", "libcrypto-3.dll"))
+    libssl = load_first(ssl_candidates)
+    libcrypto = load_first(crypto_candidates)
+    if libssl is not None:
+        if hasattr(libssl, "SSL_get0_group_name"):
+            libssl.SSL_get0_group_name.argtypes = [ctypes.c_void_p]
+            libssl.SSL_get0_group_name.restype = ctypes.c_char_p
+        if hasattr(libssl, "SSL_ctrl"):
+            libssl.SSL_ctrl.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_long, ctypes.c_void_p]
+            libssl.SSL_ctrl.restype = ctypes.c_long
+    if libcrypto is not None and hasattr(libcrypto, "OBJ_nid2sn"):
+        libcrypto.OBJ_nid2sn.argtypes = [ctypes.c_int]
+        libcrypto.OBJ_nid2sn.restype = ctypes.c_char_p
+    return libssl, libcrypto
+
+
+def _openssl_group(tls):
+    """Extract the negotiated TLS key-exchange group name from OpenSSL via ctypes."""
+    import ctypes
+    import sys
+
+    sslobj = getattr(tls, "_sslobj", None)
+    if sslobj is None:
+        return None
+    try:
+        libssl, libcrypto = _load_openssl()
+        if libssl is None:
+            return None
+        ptr_size = ctypes.sizeof(ctypes.c_void_p)
+        count = sys.getsizeof(sslobj) // ptr_size
+        ptrs = (ctypes.c_void_p * count).from_address(id(sslobj))
+        ctx_id = id(sslobj.context)
+        ssl_ptr = next((ptrs[i - 1] for i in range(2, count) if ptrs[i] == ctx_id), None)
+        if not ssl_ptr:
+            return None
+        if hasattr(libssl, "SSL_get0_group_name"):
+            name = libssl.SSL_get0_group_name(ssl_ptr)
+            if name:
+                return name.decode("ascii", "replace")
+        obj_nid2sn = getattr(libcrypto, "OBJ_nid2sn", None) or getattr(libssl, "OBJ_nid2sn", None)
+        if hasattr(libssl, "SSL_ctrl") and obj_nid2sn is not None:
+            nid = libssl.SSL_ctrl(ssl_ptr, _SSL_CTRL_GET_NEGOTIATED_GROUP, 0, None)
+            if nid > 0:
+                name = obj_nid2sn(nid)
+                if name:
+                    return name.decode("ascii", "replace")
+    except (OSError, AttributeError, ValueError, TypeError):
+        return None
+    return None
+
+
+def _negotiated_group(tls):
+    """Return the negotiated TLS key-exchange group name across Python versions."""
+    if hasattr(tls, "group"):
+        return tls.group()
+    return _openssl_group(tls)
 
 
 def _self_signed(der):
@@ -118,7 +214,7 @@ async def _handshake(host, port, timeout, identity, tls13, context):
             "TLS version": tls.version(),
             "ALPN": tls.selected_alpn_protocol(),
             "Cipher": tls.cipher()[0],
-            "Key exchange": tls.group() if hasattr(tls, "group") else None,
+            "Key exchange": _negotiated_group(tls),
             "SHA256": hashlib.sha256(der).hexdigest(),
             "self_signed": _self_signed(der),
         }
@@ -338,7 +434,8 @@ async def live_matrix(target, ports, sni_file=None, sni=None, known_sni=False, s
     return {"Batch": {"Source": "Live", "Target": host, "Ports checked": len(ports),
                       "Open TCP ports": opened, "Total probes": len(jobs), "Matched": len(matches),
                       "Unique certs observed": len(unique)},
-            "Matches": matches, "Observed": observed, "Open ports": rows}
+            "Matches": matches, "Observed": observed,
+            "Open ports": [{**row, "Banner": row.get("Banner")} for row in rows]}
 
 
 def cached_matrix(target, ports, sni_file=None, sni=None, known_sni=False, sni_db=None):

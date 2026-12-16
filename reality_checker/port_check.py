@@ -63,6 +63,40 @@ def listener_report(ports=DEFAULT_PORTS):
     return fields
 
 
+def _clean_banner(data, limit=160):
+    """Sanitize raw service banner bytes into a single printable line."""
+    text = data.decode("utf-8", "replace")
+    line = text.splitlines()[0] if text else ""
+    clean = " ".join("".join(ch if ch.isprintable() else " " for ch in line).split())
+    if not clean:
+        return None
+    return f"{clean[:limit - 3]}..." if len(clean) > limit else clean
+
+
+def _format_http_banner(first_line, header_lines):
+    """Format an HTTP status line with Location and Server headers."""
+    status = _clean_banner(first_line, 120)
+    if not status:
+        return None
+    headers = {}
+    for raw in header_lines:
+        line = raw.decode("latin-1", "replace").strip()
+        if ":" in line:
+            key, value = line.split(":", 1)
+            headers.setdefault(key.strip().lower(), _clean_banner(value.encode("utf-8"), 120))
+    location = headers.get("location")
+    server = headers.get("server")
+    if location:
+        parts = status.split(None, 2)
+        base = " ".join(parts[:2]) if len(parts) >= 2 else status
+        banner = f"{base} -> {location}"
+    else:
+        banner = status
+    if server:
+        banner = f"{banner} ({server})"
+    return _clean_banner(banner.encode("utf-8"))
+
+
 async def check_listeners(target, ports, on_progress=None):
     if not ports:
         raise ValueError("Expected at least one TCP port")
@@ -83,12 +117,38 @@ async def check_listeners(target, ports, on_progress=None):
         except (OSError, asyncio.TimeoutError):
             writer.transport.abort()
 
-    async def http(address, port):
+    async def inspect_tcp(address, port):
         reader, writer = await asyncio.open_connection(address, port, limit=8192)
         try:
+            try:
+                greeting = await asyncio.wait_for(reader.read(1024), 0.15)
+            except asyncio.TimeoutError:
+                greeting = None
+            if greeting is not None:
+                if not greeting:
+                    return "TCP", None
+                lines = greeting.splitlines()
+                if not re.match(rb"HTTP/1\.[01] [1-5]\d\d\b", lines[0]):
+                    return "TCP", _clean_banner(lines[0])
+                return "HTTP", _format_http_banner(lines[0], lines[1:])
             writer.write(head)
             await writer.drain()
-            return bool(re.match(rb"HTTP/1\.[01] [1-5]\d\d\b", await reader.readline()))
+            buf = await asyncio.wait_for(reader.read(2048), 1.5)
+            if not buf:
+                return "TCP", None
+            if not re.match(rb"HTTP/1\.[01] [1-5]\d\d\b", buf):
+                return "TCP", _clean_banner(buf)
+            while len(buf) < 8192 and b"\r\n\r\n" not in buf and b"\n\n" not in buf:
+                try:
+                    chunk = await asyncio.wait_for(reader.read(2048), 0.5)
+                except asyncio.TimeoutError:
+                    break
+                if not chunk:
+                    break
+                buf += chunk
+            header_block = buf.split(b"\r\n\r\n", 1)[0].split(b"\n\n", 1)[0]
+            lines = header_block.splitlines()
+            return "HTTP", _format_http_banner(lines[0], lines[1:])
         finally:
             await close(writer)
 
@@ -102,9 +162,10 @@ async def check_listeners(target, ports, on_progress=None):
                     continue
                 elapsed = round((loop.time() - start) * 1000, 3)
                 protocol = "TCP"
+                banner = None
                 if reader.at_eof():
                     await close(writer)
-                    return {"port": port, "protocol": protocol, "connect_ms": elapsed}
+                    return {"port": port, "protocol": protocol, "connect_ms": elapsed, "Banner": None}
                 try:
                     if hasattr(writer, "start_tls"):
                         await asyncio.wait_for(writer.start_tls(context, server_hostname=target), 1.5)
@@ -119,11 +180,10 @@ async def check_listeners(target, ports, on_progress=None):
                     await close(writer)
                 if protocol == "TCP":
                     try:
-                        if await asyncio.wait_for(http(address, port), 1.5):
-                            protocol = "HTTP"
+                        protocol, banner = await asyncio.wait_for(inspect_tcp(address, port), 2.0)
                     except (OSError, asyncio.TimeoutError, ValueError):
                         pass
-                return {"port": port, "protocol": protocol, "connect_ms": elapsed}
+                return {"port": port, "protocol": protocol, "connect_ms": elapsed, "Banner": banner}
 
     rows = await collect_results(ports, check, on_progress)
     return [row for row in rows if row]
