@@ -1524,6 +1524,63 @@ def tls_summary(command, args):
     return {"Batch": {"Targets": len(rows), "Failed": failed}, "Results": rows}
 
 
+async def _resolve_ip(host):
+    """Return an IPv4/IPv6 address for a host string, resolving DNS asynchronously if needed."""
+    try:
+        return ipaddress.ip_address(host)
+    except ValueError:
+        loop = asyncio.get_running_loop()
+        try:
+            infos = await loop.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+        except OSError:
+            return None
+        for info in infos:
+            try:
+                return ipaddress.ip_address(info[4][0])
+            except (ValueError, IndexError):
+                continue
+        return None
+
+
+async def _geo_for_hosts(hosts, offline=False):
+    """Fetch RDAP ASN, provider, and country metadata concurrently for unique hosts."""
+    from .rdap import registration
+
+    unique_hosts = list(dict.fromkeys(hosts))
+    limit = asyncio.Semaphore(8)
+    ip_tasks = {}
+
+    async def fetch_ip(ip):
+        async with limit:
+            return await asyncio.to_thread(registration, ip, offline)
+
+    async def lookup(host):
+        ip = await _resolve_ip(host)
+        if ip is None:
+            return host, {"ASN": None, "Provider": None, "Country": None}
+        key = str(ip)
+        task = ip_tasks.get(key)
+        if task is None:
+            task = asyncio.create_task(fetch_ip(ip))
+            ip_tasks[key] = task
+        rdap = await task
+        return host, {
+            "ASN": rdap.get("Registered origin ASN") or rdap.get("ASN"),
+            "Provider": rdap.get("Registrant") or rdap.get("Organization") or rdap.get("Network name"),
+            "Country": rdap.get("Registration country") or rdap.get("Country"),
+        }
+
+    return dict(await asyncio.gather(*(lookup(host) for host in unique_hosts)))
+
+
+def _apply_geo(rows, geo_by_host, default_host=""):
+    """Attach ASN, Provider, and Country fields to each matching row."""
+    for row in rows:
+        geo = geo_by_host.get(row.get("Host") or default_host)
+        if geo:
+            row.update(geo)
+
+
 def diagnostic_command(argv):
     from .dossier_builder import build_dossier
     from .detector import analyze_tls, detect
@@ -1540,6 +1597,7 @@ def diagnostic_command(argv):
         parser.add_argument("--known-sni", action="store_true", help="Include built-in and regional SNI profiles")
         parser.add_argument("--sni-file", type=Path, help="Probe domain names from a TXT or JSON file")
         parser.add_argument("--with-subnet", action="store_true", help="Probe the target IPv4 /24")
+        parser.add_argument("--with-geo", action="store_true", help="Enrich batch targets with RDAP ASN and country")
     if command in ("check", "dossier"):
         parser.add_argument("--auto-sni", action="store_true", help="Verify local SNI and external destinations")
         parser.add_argument("--export-reality", "--export-server", dest="export_server", action="store_true",
@@ -1621,6 +1679,10 @@ def diagnostic_command(argv):
                             combined["Batch"][key] = combined["Batch"].get(key, 0) + value
                         elif key not in combined["Batch"]:
                             combined["Batch"][key] = value
+                if command == "check" and getattr(args, "with_geo", False):
+                    geo_by_host = asyncio.run(_geo_for_hosts(args.targets, args.offline))
+                    _apply_geo(combined["Matches"], geo_by_host)
+                    _apply_geo(combined["Observed"], geo_by_host)
                 sections = combined
                 print_diagnostics(args, console, sections, details)
                 return EXIT_OK
@@ -1629,6 +1691,9 @@ def diagnostic_command(argv):
                                            or args.export_server or args.export_client or any("/" in t for t in args.targets)):
                     raise ValueError("CIDR, subnet, SNI discovery and export options require a single positional target")
                 sections = tls_summary(command, args)
+                if command == "check" and getattr(args, "with_geo", False):
+                    geo_by_host = asyncio.run(_geo_for_hosts(args.targets, args.offline))
+                    _apply_geo(sections["Results"], geo_by_host)
                 print_diagnostics(args, console, sections, details)
                 return EXIT_ERROR if sections["Batch"]["Failed"] else EXIT_OK
         if command == "detect":
@@ -1666,6 +1731,10 @@ def diagnostic_command(argv):
                             args.target, args.port, args.sni_file, args.with_subnet,
                             args.sni, 1.5 if args.with_subnet or "/" in args.target else 2.0,
                             32, args.cafile, on_progress=update))
+                if getattr(args, "with_geo", False) and sections.get("Matches"):
+                    hosts = [row.get("Host") or args.target for row in sections["Matches"]]
+                    geo_by_host = asyncio.run(_geo_for_hosts(hosts, args.offline))
+                    _apply_geo(sections["Matches"], geo_by_host, args.target)
                 print_diagnostics(args, console, sections, details)
                 return EXIT_OK
             ports = DEFAULT_PORTS

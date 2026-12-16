@@ -423,13 +423,20 @@ def hotkeys(title, options, width, hint=None, selected=None):
                  border_style="cyan", width=width, title_align="left")
 
 
+def _geo_summary(row):
+    """Format compact ASN / Country string for table display."""
+    return " / ".join(filter(None, (row.get("ASN"), row.get("Country")))) or None
+
+
 def observed_tables(sections, target=""):
     """Build structured (title, headers, rows) tables for multi-port observations."""
     hosts = {r.get("Host") for key in ("Matches", "Observed", "Open ports")
              for r in sections.get(key, ()) if r.get("Host")}
     multi = sections.get("Batch", {}).get("Targets", 1) > 1 or len(hosts) > 1
     prefix = ("Host",) if multi else ()
-    verified = (*prefix, "Port", "SNI", "TLS", "ALPN", "Key Exchange", "TCP RTT (ms)", "TLS RTT (ms)")
+    has_geo = any(k in row for row in sections["Matches"] for k in ("ASN", "Provider", "Country"))
+    geo_col = ("ASN / Country",) if has_geo else ()
+    verified = (*prefix, *geo_col, "Port", "SNI", "TLS", "ALPN", "Key Exchange", "TCP RTT (ms)", "TLS RTT (ms)")
     observed = (*prefix, "Port", "Probed SNI / Probes", "Actual Cert SAN / CN", "TLS", "ALPN", "TLS RTT (ms)")
 
     def observed_row(row):
@@ -445,13 +452,19 @@ def observed_tables(sections, target=""):
                 row.get("TLS"), row.get("ALPNs") or row.get("ALPN"), row.get("TLS RTT (ms)")]
         return [row.get("Host") or target, *cols] if multi else cols
 
+    def match_cell(row, key):
+        if key == "Host":
+            return row.get("Host") or target
+        if key == "ASN / Country":
+            return _geo_summary(row)
+        return row.get(key)
+
     tls_ports = {(r.get("Host") or target, r.get("Port")) for r in sections["Observed"]}
     open_ports = [r for r in sections.get("Open ports", [])
                   if (r.get("Host") or target, r.get("port", r.get("Port"))) not in tls_ports]
     tables = [
         ("Verified Matches", verified,
-         [[(r.get("Host") or target) if k == "Host" else r.get(k) for k in verified]
-          for r in sections["Matches"]]),
+         [[match_cell(r, k) for k in verified] for r in sections["Matches"]]),
         ("Observed TLS Endpoints (SAN)", observed,
          [observed_row(r) for r in sections["Observed"]]),
     ]
@@ -520,8 +533,12 @@ def rich_diagnostics(width, sections, target, details):
 
     def matches(rows):
         ordered = sorted(rows, key=lambda r: (r.get("TCP connect (ms)") is None, r.get("TCP connect (ms)")))
-        return listing("Matched", ("#", "Host", "Server Name (SNI)", "TLS", "ALPN", "Key Exchange", "TCP RTT (ms)"),
-                       [(i, r.get("Host", target), r.get("Server name"), r.get("TLS version"),
+        has_geo = any(k in r for r in ordered for k in ("ASN", "Provider", "Country"))
+        geo_col = ("ASN / Country",) if has_geo else ()
+        headers = ("#", "Host", *geo_col, "Server Name (SNI)", "TLS", "ALPN", "Key Exchange", "TCP RTT (ms)")
+        return listing("Matched", headers,
+                       [(i, r.get("Host", target), *((_geo_summary(r),) if has_geo else ()),
+                         r.get("Server name"), r.get("TLS version"),
                          r.get("ALPN"), r.get("Key exchange"), r.get("TCP connect (ms)"))
                         for i, r in enumerate(ordered, 1)])
 

@@ -343,6 +343,105 @@ class TestRender(unittest.TestCase):
             self.assertNotIn("Actual Cert SAN / CN=", rendered)
         self.assertIn("----", plain_text)
 
+    def test_check_with_geo_enriches_matches_and_tables(self):
+        def fake_matrix(host, ports, *args, **kwargs):
+            return {
+                "Batch": {
+                    "Source": "Live",
+                    "Target": host,
+                    "Ports checked": len(ports),
+                    "Open TCP ports": [443],
+                    "Total probes": 1,
+                    "Matched": 1,
+                    "Unique certs observed": 1,
+                },
+                "Matches": [
+                    {
+                        "Port": 443,
+                        "SNI": f"{host}.example",
+                        "TLS": "TLSv1.3",
+                        "ALPN": "h2",
+                        "Key Exchange": "X25519",
+                        "TCP RTT (ms)": 3.5,
+                        "TLS RTT (ms)": 8.1,
+                    }
+                ],
+                "Observed": [
+                    {
+                        "Host": host,
+                        "Port": 443,
+                        "Probed SNI": f"{host}.example",
+                        "Probe count": 1,
+                        "Actual Cert SAN / CN": f"{host}.example",
+                        "TLS": "TLSv1.3",
+                        "ALPN": "h2",
+                        "TLS RTT (ms)": 8.1,
+                        "Self-Signed": False,
+                        "Trust": "Trusted",
+                    }
+                ],
+                "Open ports": [{"port": 443, "protocol": "TLS", "connect_ms": 3.5, "Banner": None}],
+            }
+
+        rdap_records = {
+            "192.0.2.10": {
+                "RDAP": "Live",
+                "Registrant": "Hetzner Online GmbH",
+                "Registration country": "DE",
+                "Registered origin ASN": "AS24940",
+            },
+            "198.51.100.20": {
+                "RDAP": "Live",
+                "Network name": "CLOUDFLARENET",
+                "Registration country": "US",
+                "Registered origin ASN": "AS13335",
+            },
+        }
+        seen_ips = []
+
+        def fake_registration(ip, offline=False):
+            seen_ips.append((str(ip), offline))
+            return rdap_records[str(ip)]
+
+        with (
+            patch("reality_checker.local_tls.live_matrix", side_effect=fake_matrix),
+            patch("reality_checker.rdap.registration", side_effect=fake_registration),
+        ):
+            with redirect_stdout(io.StringIO()) as out_no_geo:
+                self.assertEqual(
+                    cli.main(["check", "192.0.2.10", "--ports", "443", "--format", "json"]),
+                    0,
+                )
+            no_geo = json.loads(out_no_geo.getvalue())
+            self.assertEqual(seen_ips, [])
+            self.assertNotIn("ASN", no_geo["Matches"][0])
+
+            with redirect_stdout(io.StringIO()) as out_json:
+                self.assertEqual(
+                    cli.main(["check", "192.0.2.10", "198.51.100.20", "192.0.2.10", "--ports", "443", "--with-geo", "--format", "json"]),
+                    0,
+                )
+            payload = json.loads(out_json.getvalue())
+            self.assertEqual(seen_ips, [("192.0.2.10", False), ("198.51.100.20", False)])
+            self.assertEqual(payload["Matches"][0]["ASN"], "AS24940")
+            self.assertEqual(payload["Matches"][0]["Provider"], "Hetzner Online GmbH")
+            self.assertEqual(payload["Matches"][0]["Country"], "DE")
+            self.assertEqual(payload["Matches"][1]["ASN"], "AS13335")
+            self.assertEqual(payload["Matches"][1]["Provider"], "CLOUDFLARENET")
+            self.assertEqual(payload["Matches"][1]["Country"], "US")
+            self.assertEqual(payload["Observed"][0]["ASN"], "AS24940")
+
+            for fmt in ("plain", "rich"):
+                with redirect_stdout(io.StringIO()) as out_tbl:
+                    self.assertEqual(
+                        cli.main(["check", "192.0.2.10", "198.51.100.20", "--ports", "443", "--with-geo", "--format", fmt, "--width", "160", "--no-color"]),
+                        0,
+                    )
+                text = out_tbl.getvalue()
+                self.assertIn("ASN / Country", text)
+                self.assertIn("AS24940 / DE", text)
+                self.assertIn("AS13335 / US", text)
+
 
 class TestProgressReporter(unittest.TestCase):
     def test_stopped_scan_does_not_emit_fake_completion(self):
