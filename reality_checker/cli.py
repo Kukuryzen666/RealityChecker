@@ -65,6 +65,7 @@ EXAMPLES = """\
   reality.py check HOST [--sni NAME] [--port 443] [--cafile CA.pem] [--offline]
   reality.py detect [HOST ...] [--targets-file FILE] [--offline]  проверка TLS 1.3
   reality.py ports [TARGET] [--ports 22,80,443,8080,8443]
+  reality.py sub URL [--sample-url URL] [--tokens-file FILE] [--wordlist FILE]
   reality.py calibrate [LAT LON BASELINE_MS]
   reality.py dossier HOST [--port 443] [--offline]
   reality.py dossier IP_OR_CIDR REPORT.json [--claimed LAT LON] [--trace-file FILE] [--rdap FILE] [--offline]
@@ -1396,7 +1397,7 @@ def _ascii_table(headers, rows):
     """Format aligned plain-text columns with header underlines for piped/non-Rich output."""
     if not rows:
         return "  None"
-    right = {i for i, key in enumerate(headers) if key == "#" or "RTT" in key or key in ("Score", "Port")}
+    right = {i for i, key in enumerate(headers) if key == "#" or "RTT" in key or key in ("Score", "Port", "Status", "Size")}
     formatted = []
     for row in rows:
         cells = []
@@ -1421,6 +1422,14 @@ def _ascii_table(headers, rows):
 
 def render_diagnostics(sections):
     from .dossier_builder import render_dossier
+
+    if "Subscription Probe" in sections:
+        from .ui.render import sub_tables
+
+        parts = [render_dossier({"Subscription Probe": sections["Subscription Probe"]})]
+        for title, headers, rows in sub_tables(sections):
+            parts.append(f"[{title}]\n{_ascii_table(headers, rows)}")
+        return "\n\n".join(parts)
 
     if "Batch" in sections:
         text = render_dossier({"Batch": sections["Batch"]})
@@ -1620,6 +1629,14 @@ def diagnostic_command(argv):
     elif command == "calibrate":
         parser.add_argument("values", nargs="*", type=float, metavar="N",
                             help="LAT LON BASELINE_MS, or omit to show the current profile")
+    elif command == "sub":
+        parser.add_argument("url", help="Subscription base URL or domain")
+        parser.add_argument("--wordlist", type=Path, help="UTF-8 file with extra paths to probe")
+        parser.add_argument("--tokens-file", type=Path, help="UTF-8 file with candidate subscription tokens")
+        parser.add_argument("--sample-url", help="Sample subscription URL to infer token format and candidate")
+        parser.add_argument("--concurrency", type=int, default=10, help="Concurrent HTTP requests (default: 10)")
+        parser.add_argument("--timeout", type=float, default=5.0, help="Seconds per HTTP request (default: 5.0)")
+        parser.add_argument("--insecure", action="store_true", help="Ignore TLS certificate and hostname errors")
     else:
         parser.add_argument("target", help="TLS host or IP, or cached CIDR with --offline" if command == "check" else "TLS host or saved report IP/CIDR")
     if command == "dossier":
@@ -1709,6 +1726,23 @@ def diagnostic_command(argv):
                 status = EXIT_ERROR
         elif command == "calibrate":
             sections = {"Calibration": calibration(args.values or None) or {"Status": "Not configured"}}
+        elif command == "sub":
+            from .sub_probe import probe_subscription
+
+            if args.concurrency < 1 or not math.isfinite(args.timeout) or args.timeout <= 0:
+                raise ValueError("Expected --concurrency >= 1 and a positive finite --timeout")
+            args.target = args.url
+            with batch_progress(console, "Sub") as update:
+                sections = asyncio.run(probe_subscription(
+                    args.url,
+                    wordlist=args.wordlist,
+                    tokens_file=args.tokens_file,
+                    sample_url=args.sample_url,
+                    concurrency=args.concurrency,
+                    timeout=args.timeout,
+                    insecure=args.insecure,
+                    on_progress=update,
+                ))
         elif command == "dossier" and args.report:
             if args.ports is not None:
                 raise ValueError("--ports requires a live dossier")
@@ -1766,7 +1800,7 @@ def diagnostic_command(argv):
 
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    if argv and argv[0] in ("calibrate", "dossier", "check", "ports", "detect"):
+    if argv and argv[0] in ("calibrate", "dossier", "check", "ports", "detect", "sub"):
         return diagnostic_command(argv)
     parser = build_parser()
     args = parser.parse_args(argv)

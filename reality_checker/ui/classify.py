@@ -162,6 +162,14 @@ def classify_result(result) -> HostVerdict:
 def metric_role(key, value):
     if value is None:
         return "muted"
+    if key == "Status" and isinstance(value, int):
+        if 200 <= value < 300:
+            return "ok"
+        if 300 <= value < 400:
+            return "info"
+        if 400 <= value < 500:
+            return "warn"
+        return "bad"
     if key in ("TCP RTT (ms)", "TLS RTT (ms)", "Connect RTT (ms)", "Base RTT", "Measured RTT (ms)"):
         if isinstance(value, (float, int)):
             return "bad" if value >= 150 else "warn" if value >= 60 else "ok"
@@ -181,4 +189,4 @@ def metric_role(key, value):
         return "ok"
     if key in ("TLS", "ALPN"):
         return "bad"
-    return "accent" if key in ("Host", "Target", "Peer IP", "SNI", "Domain", "ASN", "Network") else ""
+    return "accent" if key in ("Host", "Target", "Peer IP", "SNI", "Domain", "ASN", "Network", "Path", "Host:Port", "Normalized URL") else ""

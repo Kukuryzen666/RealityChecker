@@ -482,6 +482,68 @@ def observed_tables(sections, target=""):
     return tables
 
 
+def _format_sub_details(finding):
+    """Build compact Details / Headers summary for one subscription route finding."""
+    from reality_checker.sub_probe import decode_profile_title
+
+    parts = []
+    headers = finding.get("Headers") or {}
+    if endpoints := finding.get("Extracted endpoints"):
+        protos = ", ".join(dict.fromkeys(ep.get("protocol") or "proxy" for ep in endpoints))
+        parts.append(f"{len(endpoints)} endpoint(s) [{protos}]")
+    if location := headers.get("location"):
+        parts.append(f"location: {location}")
+    if title := decode_profile_title(headers.get("profile-title")):
+        parts.append(f"title: {title}")
+    if userinfo := headers.get("subscription-userinfo"):
+        parts.append(f"userinfo: {userinfo}")
+    if auth := headers.get("www-authenticate"):
+        parts.append(f"auth: {auth}")
+    if not parts and (server := headers.get("server")):
+        parts.append(f"server: {server}")
+    if not parts and (preview := finding.get("Preview")):
+        parts.append(preview)
+    text = "; ".join(parts)
+    if len(text) > 120:
+        return text[:117] + "..."
+    return text or "-"
+
+
+def sub_tables(sections):
+    """Build structured tables for ``reality sub`` findings and extracted endpoints."""
+    findings = sections.get("Findings") or []
+    path_rows = []
+    for row in findings:
+        ctype = (row.get("Content-Type") or "").split(";", 1)[0].strip() or "-"
+        path_rows.append([
+            row.get("Path") or "-",
+            row.get("Status"),
+            row.get("Size"),
+            ctype,
+            _format_sub_details(row),
+        ])
+
+    tables = [
+        ("Found Paths", ("Path", "Status", "Size", "Type", "Details / Headers"), path_rows),
+    ]
+    endpoints = sections.get("Extracted endpoints") or []
+    if endpoints:
+        tables.append((
+            "Extracted Reality / Proxy Endpoints",
+            ("Path", "Proto", "Host:Port", "SNI", "PBK", "SID", "FP"),
+            [[
+                ep.get("path") or "-",
+                ep.get("protocol") or "-",
+                ep.get("host:port") or "-",
+                ep.get("sni") or "-",
+                ep.get("pbk") or "-",
+                ep.get("sid") or "-",
+                ep.get("fp") or "-",
+            ] for ep in endpoints],
+        ))
+    return tables
+
+
 def rich_diagnostics(width, sections, target, details):
     from pathlib import Path
     from rich import box
@@ -523,7 +585,7 @@ def rich_diagnostics(width, sections, target, details):
                       box=box.SIMPLE_HEAD, border_style="muted", header_style="bold cyan",
                       padding=(0, 1), expand=True)
         for key in headers:
-            numeric = key == "#" or "RTT" in key or key in ("Score", "Port")
+            numeric = key == "#" or "RTT" in key or key in ("Score", "Port", "Status", "Size")
             table.add_column(key, overflow="fold", justify="right" if numeric else "left")
         if not rows:
             table.add_row("—", "None", "—")
@@ -561,6 +623,11 @@ def rich_diagnostics(width, sections, target, details):
             "Baseline RTT (ms)": profile.get("baseline_ms"),
             "Profile": Path.home() / ".reality" / "calibration.json",
         })
+    if "Subscription Probe" in sections:
+        return Group(
+            card("Subscription Probe", sections["Subscription Probe"]),
+            *(listing(title, headers, rows) for title, headers, rows in sub_tables(sections)),
+        )
     if "Results" in sections:
         rows = sections["Results"]
         return Group(card("Batch Summary", sections["Batch"]),
